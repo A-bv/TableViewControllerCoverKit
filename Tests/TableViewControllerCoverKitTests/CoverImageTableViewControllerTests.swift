@@ -124,6 +124,32 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertEqual(cover()?.frame.height ?? 0, 390 / 2 + 22, accuracy: 0.5)
     }
 
+    func testRotation_recomputesTheInsetFromTheNewSafeArea() {
+        // The resting inset is derived from the safe-area top when no explicit expandedBarHeight is
+        // set. A real safe area only resolves inside a window, so the controller is hosted in one
+        // and additionalSafeAreaInsets stands in for the device's top inset.
+        let sut = CoverImageTableViewController()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = sut
+        window.makeKeyAndVisible()
+        sut.additionalSafeAreaInsets = UIEdgeInsets(top: 91, left: 0, bottom: 0, right: 0)  // portrait
+        sut.view.layoutIfNeeded()
+        sut.setCoverImage(makeImage())
+        let portraitSafeTop = sut.view.safeAreaInsets.top
+
+        // Rotate to a shorter, wider layout whose safe-area top is genuinely smaller.
+        window.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
+        sut.additionalSafeAreaInsets = UIEdgeInsets(top: 32, left: 0, bottom: 0, right: 0)  // landscape
+        sut.view.layoutIfNeeded()
+        let landscapeSafeTop = sut.view.safeAreaInsets.top
+
+        // Sanity: the rotation really lowered the safe-area top, so the ratchet has something to drop.
+        XCTAssertLessThan(landscapeSafeTop, portraitSafeTop)
+        // The inset must track the new, smaller safe area. Without the ratchet reset it would keep the
+        // taller portrait value and sit too high, over the cover.
+        XCTAssertEqual(sut.tableView.contentInset.top, 390 / 2 - landscapeSafeTop, accuracy: 1)
+    }
+
     func testExpandedBarHeight_overrideChangesTheContentInset() {
         let derived = makeSUT()
         derived.setCoverImage(makeImage())

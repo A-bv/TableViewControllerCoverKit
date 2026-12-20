@@ -82,6 +82,10 @@ open class CoverImageTableViewController: UITableViewController {
         let size = coverDisplaySize
         guard size.width > 0, size.height > 0, size != installedCoverSize else { return }
         installedCoverSize = size
+        // A genuine size change (e.g. a rotation to landscape) can legitimately *lower* the
+        // safe-area top, so start the ratchet over for the new size instead of keeping the taller
+        // value from the old one.
+        maxSafeAreaTopSeen = 0
 
         coverImageView.contentMode = .scaleAspectFill
         coverImageView.clipsToBounds = true
@@ -127,8 +131,10 @@ open class CoverImageTableViewController: UITableViewController {
     }
 
     private func configureContentInsets() {
-        // Ratchets upward on purpose: the safe-area top can momentarily collapse (e.g. the bar
-        // hiding mid-transition) and we don't want the cover or content to jump when it does.
+        // Ratchets upward within a given size: the safe-area top can momentarily collapse (e.g. the
+        // bar hiding mid-transition) and we don't want the cover or content to jump when it does.
+        // The ratchet is reset on a real size change (see installCoverIfNeeded) so a rotation to a
+        // shorter safe area still takes effect.
         maxSafeAreaTopSeen = max(maxSafeAreaTopSeen, view.safeAreaInsets.top)
         let barArea = expandedBarHeight.map { $0 + statusBarHeight } ?? maxSafeAreaTopSeen
         let halfHeight = view.bounds.height / 2
