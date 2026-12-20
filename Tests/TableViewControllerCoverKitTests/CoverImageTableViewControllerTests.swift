@@ -15,8 +15,12 @@ final class CoverImageTableViewControllerTests: XCTestCase {
     }
 
     private func makeImage(_ side: CGFloat = 1200) -> UIImage {
+        solidImage(.systemPurple, side: side)
+    }
+
+    private func solidImage(_ color: UIColor, side: CGFloat = 400) -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
-            UIColor.systemPurple.setFill()
+            color.setFill()
             context.fill(CGRect(x: 0, y: 0, width: side, height: side))
         }
     }
@@ -42,6 +46,18 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
         let cover = sut.tableView.backgroundView?.subviews.first as? UIImageView
         XCTAssertLessThan(cover?.image?.size.width ?? .infinity, 1200)
+    }
+
+    func testSetCoverImage_replacingTheCoverShowsTheNewestImage() throws {
+        let sut = makeSUT()
+        renderingSynchronously(sut)
+        sut.setCoverImage(solidImage(.black))
+        sut.setCoverImage(solidImage(.white))  // replace: the newest cover must win
+
+        let cover = try XCTUnwrap((sut.tableView.backgroundView?.subviews.first as? UIImageView)?.image)
+        XCTAssertGreaterThan(
+            pixelBrightness(cover, atX: 0.5, y: 0.5), 128,
+            "replacing the cover should leave the newest (light) image on screen, not the first (dark) one")
     }
 
     func testStatusBarStyle_isLightOverTheImageAndDefaultPastIt() {

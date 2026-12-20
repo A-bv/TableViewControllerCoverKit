@@ -51,6 +51,7 @@ open class CoverImageTableViewController: UITableViewController {
 
     private var sourceImage: UIImage?
     private var installedCoverSize: CGSize = .zero
+    private var renderGeneration = 0
     private var hasPositionedContent = false
     private var lastAppliedBarKey: CGFloat?
     private var maxSafeAreaTopSeen: CGFloat = 0
@@ -103,12 +104,15 @@ open class CoverImageTableViewController: UITableViewController {
     var rendersCoverSynchronously = false
 
     /// Resizing plus the Core Image vignette are the expensive part, so they run off the main
-    /// thread. The `installedCoverSize` re-check drops any render that a newer size (e.g. a fast
-    /// rotation) has already superseded.
+    /// thread. Each render bumps a generation counter; the apply drops any render that a newer one
+    /// has superseded, so a fast rotation or a replaced cover (even at the same size) can't leave a
+    /// stale image on screen when its late render finishes after the current one.
     private func renderCover(_ image: UIImage, at size: CGSize) {
+        renderGeneration += 1
+        let generation = renderGeneration
         let render: @Sendable () -> UIImage = { Self.vignetted(Self.resizedToDisplay(image, to: size)) }
         let apply: @MainActor (UIImage) -> Void = { [weak self] rendered in
-            guard let self, self.installedCoverSize == size else { return }
+            guard let self, self.renderGeneration == generation else { return }
             self.coverImageView.image = rendered
         }
         guard !rendersCoverSynchronously else { return apply(render()) }
