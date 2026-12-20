@@ -256,6 +256,17 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertNotEqual(before, sut.tableView.contentInset.top)
     }
 
+    func testContentInset_preservesABottomInsetSetByTheSubclass() {
+        let sut = makeSUT()
+        sut.setCoverImage(makeImage())
+        sut.tableView.contentInset.bottom = 80  // e.g. a subclass leaving room for a mini-player
+
+        sut.viewDidLayoutSubviews()  // a layout pass recomputes the top inset
+
+        XCTAssertEqual(sut.tableView.contentInset.bottom, 80, "the cover layout must not wipe a bottom inset")
+        XCTAssertGreaterThan(sut.tableView.contentInset.top, 0)  // the top is still managed
+    }
+
     func testCover_isHiddenFromVoiceOver() {
         let sut = makeSUT()
         sut.setCoverImage(makeImage())

@@ -140,10 +140,12 @@ open class CoverImageTableViewController: UITableViewController {
         let halfHeight = view.bounds.height / 2
         let indicator =
             halfHeight - (barArea - statusBarHeight) + Constants.coverOverlap + Constants.scrollIndicatorPadding
-        // Clamp to 0: a large `expandedBarHeight` (or a very short view) can drive these negative,
-        // which would pull the first rows up underneath the cover.
-        tableView.contentInset = UIEdgeInsets(top: max(0, halfHeight - barArea), left: 0, bottom: 0, right: 0)
-        tableView.verticalScrollIndicatorInsets = UIEdgeInsets(top: max(0, indicator), left: 0, bottom: 0, right: 0)
+        // Only the top is ours to manage; leave the other edges alone so a bottom inset a subclass
+        // set (e.g. room for a mini-player or toolbar) survives every layout pass. Clamp to 0: a
+        // large `expandedBarHeight` (or a very short view) can drive these negative, which would
+        // pull the first rows up underneath the cover.
+        tableView.contentInset.top = max(0, halfHeight - barArea)
+        tableView.verticalScrollIndicatorInsets.top = max(0, indicator)
     }
 
     // Resolved from the view's own window scene only — deliberately avoids `UIApplication.shared`
