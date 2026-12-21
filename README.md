@@ -1,6 +1,6 @@
 # TableViewControllerCoverKit
 
-Cover art that scrolls like the Music app. A `UITableViewController` that shows a cover image behind your list: as you scroll up, the navigation bar fades to a solid colour and the status bar returns to normal; pull down and the image stretches with a spring (see the gif below).
+Cover art that scrolls like the Music app. A `UITableViewController` that shows a cover image behind your list: as you scroll up, the navigation bar fades from transparent to a solid colour; pull down and the image stretches with a spring (see the gif below).
 
 [![CI](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml/badge.svg)](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml)
 ![Swift 6.0](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)
@@ -8,7 +8,7 @@ Cover art that scrolls like the Music app. A `UITableViewController` that shows 
 ![SPM](https://img.shields.io/badge/SPM-compatible-success)
 [![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE)
 
-It is a drop-in subclass with no dependencies: set a cover image, fill the table as usual, and the fade, the status-bar transition, and the overscroll stretch are handled for you.
+It is a drop-in subclass with no dependencies: set a cover image, fill the table as usual, and the bar fade and the overscroll stretch are handled for you.
 
 <p align="center">
   <img src=".github/demo.gif" alt="A list scrolling over a cover image that fades under the navigation bar" width="380">
@@ -45,11 +45,10 @@ final class AlbumViewController: CoverImageTableViewController {
 
         setCoverImage(UIImage(named: "album-art")!)   // the image behind the list
 
-        // Optional. All four have sensible defaults:
+        // Optional. All three have sensible defaults:
         barBackgroundColor = .systemBackground        // colour the bar fades to past the cover
-        coverStatusBarStyle = .lightContent           // bar text over the cover; .darkContent for light images
+        usesLightBarContentOverCover = true           // white bar title/tint over the cover; false for light art
         expandedBarHeight = nil                       // resting space for the bar (nil = from the safe area)
-        suspendsCoverStatusBarStyle = false           // true keeps the system status bar over the cover
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -75,20 +74,21 @@ If you override `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, 
 ## Behavior
 
 - **Large covers never stall scrolling.** The image is scaled to fill and rendered off the main thread.
+- **The cover's edges are gently darkened** with a vignette, so the bar's title and the first rows stay legible over bright artwork.
 - **It survives rotation and non-fullscreen scenes** like split view and sheets, re-rendering the cover for the new size.
 - **The navigation bar is left clean.** Its tint is restored when the controller disappears, so the cover's colour never bleeds into the next screen.
 - **Accessible.** The cover is decorative, so VoiceOver skips it, and the overscroll spring is suppressed when Reduce Motion is on.
 
 ## Implementation
 
-A single `UITableViewController` subclass with no dependencies. The cover is a table background view; the fade, the status-bar style, and the overscroll stretch are driven from `scrollViewDidScroll` and the layout pass. The status bar is read from the view's own window scene rather than `UIApplication.shared`, so the library works in app extensions. It builds in Swift 6 under complete strict concurrency.
+A single `UITableViewController` subclass with no dependencies. The cover is a table background view; the bar fade and the overscroll stretch are driven from `scrollViewDidScroll`, while the cover is sized and the content insets set in the layout pass. The status-bar height it needs for those insets is read from the view's own window scene rather than `UIApplication.shared`, so the library stays compilable in app extensions. It builds in Swift 6 under complete strict concurrency.
 
 ## Layout
 
 ```text
-Package.swift     ┐
-Sources/          │  the library and its Xcode preview
-Tests/            ┘
+Package.swift     the SPM manifest
+Sources/          the library and its Xcode preview
+Tests/            the XCTest suite
 
 README.md         ┐
 LICENSE           ┘  docs, kept at root by convention
