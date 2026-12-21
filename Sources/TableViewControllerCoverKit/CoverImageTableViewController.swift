@@ -1,5 +1,9 @@
 import UIKit
 
+/// A `UITableViewController` that shows a cover image behind its list. As the list scrolls up, the
+/// navigation bar fades from transparent to a solid colour; pulling down past the top stretches the
+/// cover with a spring. Subclass it, call `setCoverImage(_:)`, and fill the table as usual; it must
+/// live inside a `UINavigationController` for the bar fade.
 open class CoverImageTableViewController: UITableViewController {
 
     /// Overrides the resting top inset the cover leaves for the navigation bar. When `nil` (the
@@ -12,30 +16,14 @@ open class CoverImageTableViewController: UITableViewController {
         didSet { lastAppliedBarKey = nil }
     }
 
-    /// When `true`, forces the default status bar style instead of `coverStatusBarStyle` while the
-    /// list rests over the cover. Defaults to `false`.
-    public var suspendsCoverStatusBarStyle = false {
-        didSet { setNeedsStatusBarAppearanceUpdate() }
+    /// Whether the navigation bar's title and tint use light (white) content while the list rests
+    /// over the cover image. Defaults to `true`, which suits a dark cover; set `false` for a light
+    /// cover so the title and back button stay readable.
+    public var usesLightBarContentOverCover = true {
+        didSet { lastAppliedBarKey = nil }
     }
 
-    /// Status bar style used while the list rests over the cover image. Defaults to
-    /// `.lightContent` for dark covers; set `.darkContent` for light covers. Also drives the
-    /// navigation bar's foreground (title and tint) colour over the image.
-    public var coverStatusBarStyle: UIStatusBarStyle = .lightContent {
-        didSet {
-            lastAppliedBarKey = nil
-            setNeedsStatusBarAppearanceUpdate()
-        }
-    }
-
-    private var barFadeProgress: CGFloat = -1 {
-        didSet { setNeedsStatusBarAppearanceUpdate() }
-    }
-
-    open override var preferredStatusBarStyle: UIStatusBarStyle {
-        if suspendsCoverStatusBarStyle { return .default }
-        return barFadeProgress < 0 ? coverStatusBarStyle : .default
-    }
+    private var barFadeProgress: CGFloat = -1
 
     private enum Constants {
         static let scrollIndicatorPadding: CGFloat = 20
@@ -199,7 +187,7 @@ open class CoverImageTableViewController: UITableViewController {
         lastAppliedBarKey = key
 
         let overImage = barFadeProgress < 0
-        let coverForeground: UIColor = coverStatusBarStyle == .lightContent ? .white : .black
+        let coverForeground: UIColor = usesLightBarContentOverCover ? .white : .black
         let textColor: UIColor = overImage ? coverForeground : .label.withAlphaComponent(barFadeProgress)
         let background: UIColor = overImage ? .clear : barBackgroundColor.withAlphaComponent(barFadeProgress)
 

@@ -60,20 +60,20 @@ final class CoverImageTableViewControllerTests: XCTestCase {
             "replacing the cover should leave the newest (light) image on screen, not the first (dark) one")
     }
 
-    func testStatusBarStyle_isLightOverTheImageAndDefaultPastIt() {
+    func testBarContentColorOverCover_followsTheLightDarkToggle() {
         let sut = makeSUT()
         sut.setCoverImage(makeImage())
 
-        sut.tableView.contentOffset = CGPoint(x: 0, y: -400)
-        sut.scrollViewDidScroll(sut.tableView)
-        XCTAssertEqual(sut.preferredStatusBarStyle, .lightContent)
+        func titleColorOverCover() -> UIColor? {
+            sut.tableView.contentOffset = CGPoint(x: 0, y: -400)
+            sut.scrollViewDidScroll(sut.tableView)
+            return sut.navigationItem.standardAppearance?.titleTextAttributes[.foregroundColor] as? UIColor
+        }
 
-        sut.tableView.contentOffset = CGPoint(x: 0, y: 400)
-        sut.scrollViewDidScroll(sut.tableView)
-        XCTAssertEqual(sut.preferredStatusBarStyle, .default)
-
-        sut.suspendsCoverStatusBarStyle = true
-        XCTAssertEqual(sut.preferredStatusBarStyle, .default)
+        // Light (white) content over the cover by default; dark (black) when told the cover is light.
+        XCTAssertEqual(titleColorOverCover(), .white)
+        sut.usesLightBarContentOverCover = false
+        XCTAssertEqual(titleColorOverCover(), .black)
     }
 
     func testOverscroll_stretchesTheCoverWithTheSpringEffect() {
@@ -172,7 +172,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
             1, accuracy: 0.001)
     }
 
-    func testFadeInsideNavigationController_isLightOverImageThenOpaquePastIt() {
+    func testFadeInsideNavigationController_transparentOverImageThenOpaquePastIt() {
         let sut = CoverImageTableViewController()
         let nav = UINavigationController(rootViewController: sut)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -182,15 +182,14 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         sut.setCoverImage(makeImage())
         sut.view.layoutIfNeeded()
 
-        // Over the cover: light status bar, transparent bar.
+        // Over the cover: the bar is transparent (a clear/nil background reads back as alpha 0).
         sut.tableView.contentOffset = CGPoint(x: 0, y: -400)
         sut.scrollViewDidScroll(sut.tableView)
-        XCTAssertEqual(sut.preferredStatusBarStyle, .lightContent)
+        XCTAssertEqual(sut.navigationItem.standardAppearance?.backgroundColor?.cgColor.alpha ?? 0, 0, accuracy: 0.01)
 
-        // Scrolled up past the image: default status bar, opaque bar.
+        // Scrolled up past the image: the bar is opaque.
         sut.tableView.contentOffset = CGPoint(x: 0, y: 600)
         sut.scrollViewDidScroll(sut.tableView)
-        XCTAssertEqual(sut.preferredStatusBarStyle, .default)
         XCTAssertEqual(sut.navigationItem.standardAppearance?.backgroundColor?.cgColor.alpha ?? 0, 1, accuracy: 0.01)
     }
 
@@ -212,16 +211,6 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         // On the way out it must be put back so it doesn't bleed into the next controller.
         sut.viewWillDisappear(false)
         XCTAssertEqual(nav.navigationBar.tintColor, original)
-    }
-
-    func testCoverStatusBarStyle_isConfigurableForLightCovers() {
-        let sut = makeSUT()
-        sut.setCoverImage(makeImage())
-        sut.coverStatusBarStyle = .darkContent
-
-        sut.tableView.contentOffset = CGPoint(x: 0, y: -400)
-        sut.scrollViewDidScroll(sut.tableView)
-        XCTAssertEqual(sut.preferredStatusBarStyle, .darkContent)
     }
 
     func testSetCoverImage_ignoresAnEmptyImage() {
