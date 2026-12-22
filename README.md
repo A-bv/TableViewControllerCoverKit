@@ -25,7 +25,7 @@ https://github.com/A-bv/TableViewControllerCoverKit
 or declare it in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/A-bv/TableViewControllerCoverKit", from: "8.0.0")
+.package(url: "https://github.com/A-bv/TableViewControllerCoverKit", from: "9.0.0")
 ```
 
 ## Usage
