@@ -93,24 +93,42 @@ final class CoverImageTableViewControllerTests: XCTestCase {
             "toggling the flag while resting should re-apply the bar foreground at once, without a scroll")
     }
 
-    func testBarTint_isRestoredWhenAFlagIsSetInViewDidLoad() {
+    func testBarTint_isRestoredWhenConfiguredInViewDidLoad() {
         final class ConfiguredInViewDidLoad: CoverImageTableViewController {
+            var cover: UIImage?
             override func viewDidLoad() {
                 super.viewDidLoad()
-                usesLightBarContentOverCover = true  // exactly as the README's example does
+                if let cover { setCoverImage(cover) }  // the README sets a cover here...
+                usesLightBarContentOverCover = true    // ...and a bar flag here
             }
         }
         let nav = UINavigationController()
         nav.navigationBar.tintColor = .systemRed
         let sut = ConfiguredInViewDidLoad()
+        sut.cover = makeImage()       // so sourceImage != nil when the flag is set in viewDidLoad
         nav.viewControllers = [sut]
-        sut.loadViewIfNeeded()        // fires viewDidLoad and its setter
+        sut.loadViewIfNeeded()        // fires viewDidLoad: sets the cover and the flag
         sut.viewWillAppear(false)     // the controller takes over the bar
         sut.viewWillDisappear(false)  // and hands it back on exit
 
         XCTAssertEqual(
             nav.navigationBar.tintColor, .systemRed,
-            "a flag set in viewDidLoad must not overwrite the bar's saved original tint")
+            "configuring a cover and bar flag in viewDidLoad must not overwrite the bar's saved tint")
+    }
+
+    func testBarSetting_changedOffScreenLeavesTheSharedBarAlone() {
+        let sut = makeSUT()
+        let nav = UINavigationController(rootViewController: sut)
+        sut.setCoverImage(makeImage())
+        sut.viewWillAppear(false)     // on screen...
+        sut.viewWillDisappear(false)  // ...then covered by a pushed screen
+
+        nav.navigationBar.tintColor = .systemRed  // the bar now belongs to the screen on top
+        sut.usesLightBarContentOverCover = false  // a cover setting changes while off screen
+
+        XCTAssertEqual(
+            nav.navigationBar.tintColor, .systemRed,
+            "a setting changed while off screen must not recolour the shared bar")
     }
 
     func testExpandedBarHeight_recomputesTheInsetImmediately() {
