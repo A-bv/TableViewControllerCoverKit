@@ -55,7 +55,9 @@ open class CoverImageTableViewController: UITableViewController {
         guard image.size.width > 0, image.size.height > 0 else { return }
         sourceImage = image
         installedCoverSize = .zero
-        installCoverIfNeeded()
+        // Don't force the view to load from a data setter: if the view isn't loaded yet, the first
+        // layout pass installs the cover at the right size.
+        if isViewLoaded { installCoverIfNeeded() }
     }
 
     open override func viewDidLayoutSubviews() {

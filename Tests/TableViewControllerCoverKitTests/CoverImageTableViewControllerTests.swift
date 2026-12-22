@@ -236,6 +236,20 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertEqual(nav.navigationBar.tintColor, original)
     }
 
+    func testSetCoverImage_doesNotForceTheViewToLoadEarly() {
+        let sut = CoverImageTableViewController()
+        sut.setCoverImage(makeImage())  // called before the view is ever accessed
+        XCTAssertFalse(sut.isViewLoaded, "setCoverImage must not force the view to load")
+    }
+
+    func testSetCoverImage_installsOnceTheViewLoads() {
+        let sut = CoverImageTableViewController()
+        sut.setCoverImage(makeImage())  // set before load: deferred, not dropped
+        sut.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        sut.view.layoutIfNeeded()  // loads and lays out, so the first layout pass installs the cover
+        XCTAssertNotNil(sut.tableView.backgroundView)
+    }
+
     func testSetCoverImage_ignoresAnEmptyImage() {
         let sut = makeSUT()
         sut.setCoverImage(UIImage())  // empty (zero-size) input: nothing should install
