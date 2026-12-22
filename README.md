@@ -1,6 +1,6 @@
 # TableViewControllerCoverKit
 
-Cover art that scrolls like the Music app. A `UITableViewController` that shows a cover image behind your list: as you scroll up, the navigation bar fades from transparent to a solid colour; pull down and the image stretches with a spring (see the gif below).
+A list that scrolls over its cover art, like the Music app. A `UITableViewController` that shows a cover image behind your list: as you scroll up, the navigation bar fades from transparent to a solid colour; pull down and the image stretches with a spring (see the gif below).
 
 [![CI](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml/badge.svg)](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml)
 ![Swift 6.0](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)
@@ -81,17 +81,17 @@ If you override `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, 
 
 ## Architecture
 
-There are no layers to show: the package is one public class, `CoverImageTableViewController`, with no dependencies. The design is just how the work is split across the UIKit methods it overrides, each owning one job:
+There are no layers to show: the package is one public class, `CoverImageTableViewController`, with no dependencies. The design is just how the work is split across one setter and the four UIKit methods it overrides:
 
 ```text
-setCoverImage(_:)       resize and vignette the image off the main thread, then show it on the main actor
-viewDidLayoutSubviews   size the cover for the current bounds and set the list's content insets
+setCoverImage(_:)       take a new cover image, and install it once the view is loaded
+viewDidLayoutSubviews   size and install the cover, set the content insets, position the list on first layout
 scrollViewDidScroll     fade the bar from clear to solid, and stretch the cover on overscroll
-viewWillAppear          make the bar transparent over the cover, and remember its tint
-viewWillDisappear       put the bar's tint back, so the cover's colour never bleeds to the next screen
+viewWillAppear          make the bar transparent over the cover, and save its original tint
+viewWillDisappear       restore the bar's tint, so the cover's colour never bleeds to the next screen
 ```
 
-The cover lives in the table's own `backgroundView`, so it scrolls and stretches with the list at no extra cost. The status-bar height the insets need is read from the view's window scene, not `UIApplication.shared`, so the code still compiles in an app extension. It builds in Swift 6 with complete strict concurrency, and keeps no state beyond the current image and a few layout values. There is no networking and no persistence.
+The cover lives in the table's own `backgroundView`, so it stays fixed behind the rows with no extra view to position; the overscroll stretch is a single height assignment in `scrollViewDidScroll`. The resize and the Core Image vignette run off the main thread, whichever path installs the cover. The status-bar height the insets need is read from the view's window scene, not `UIApplication.shared`, so the code still compiles in an app extension. It builds in Swift 6 with complete strict concurrency, and there is no networking or persistence.
 
 ## Layout
 
