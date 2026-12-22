@@ -48,11 +48,14 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertLessThan(cover?.image?.size.width ?? .infinity, 1200)
     }
 
-    func testSetCoverImage_replacingTheCoverShowsTheNewestImage() throws {
+    /// A second setCoverImage must install the new image (the replace contract). This renders
+    /// synchronously, so it does not exercise the async out-of-order race the generation counter
+    /// guards — that ordering is covered by the counter's logic, not a timing-dependent test.
+    func testSetCoverImage_replacingTheCoverInstallsTheNewImage() throws {
         let sut = makeSUT()
         renderingSynchronously(sut)
         sut.setCoverImage(solidImage(.black))
-        sut.setCoverImage(solidImage(.white))  // replace: the newest cover must win
+        sut.setCoverImage(solidImage(.white))  // replace: the new cover must be the one installed
 
         let cover = try XCTUnwrap((sut.tableView.backgroundView?.subviews.first as? UIImageView)?.image)
         XCTAssertGreaterThan(
@@ -312,9 +315,9 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertEqual(reduced, 0)
     }
 
-    /// Exercises the real, shipping async render path (the flag left off) that every other test
-    /// bypasses by rendering synchronously — guarding a regression that breaks the hop back to the
-    /// main actor or never assigns the rendered image.
+    /// Exercises the real, shipping async render path (the flag left off) and, unlike the other
+    /// tests that leave it off, actually asserts on the rendered image once it lands — guarding a
+    /// regression that breaks the hop back to the main actor or never assigns the rendered image.
     func testSetCoverImage_asyncPathAssignsTheRenderedImage() async {
         let sut = makeSUT()
         sut.setCoverImage(makeImage())  // flag left off: real off-main render + main-actor apply

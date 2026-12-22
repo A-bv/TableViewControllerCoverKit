@@ -36,7 +36,7 @@ open class CoverImageTableViewController: UITableViewController {
         static let coverOverlap: CGFloat = 22
     }
 
-    private var coverImageView = UIImageView()
+    private let coverImageView = UIImageView()
     private let coverBackgroundView = UIView()
 
     private var sourceImage: UIImage?
@@ -48,7 +48,8 @@ open class CoverImageTableViewController: UITableViewController {
     private var savedBarTintColor: UIColor?
 
     /// Sets (or replaces) the cover image. The resize and vignette run off the main thread, so the
-    /// rendered image is assigned once ready and may appear a frame after this call returns.
+    /// rendered image is assigned once ready, a short time after this call returns rather than
+    /// synchronously (its first render can take noticeably longer than a frame).
     public func setCoverImage(_ image: UIImage) {
         // A zero-dimension image (failed decode, empty asset) would divide by zero in the display
         // resize and render blank. Reject it and keep any cover already set.
