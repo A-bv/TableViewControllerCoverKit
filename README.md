@@ -79,9 +79,19 @@ If you override `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, 
 - **The navigation bar is left clean.** Its tint is restored when the controller disappears, so the cover's colour never bleeds into the next screen.
 - **Accessible.** The cover is decorative, so VoiceOver skips it, and the overscroll spring is suppressed when Reduce Motion is on.
 
-## Implementation
+## Architecture
 
-A single `UITableViewController` subclass with no dependencies. The cover is a table background view; the bar fade and the overscroll stretch are driven from `scrollViewDidScroll`, while the cover is sized and the content insets set in the layout pass. The status-bar height it needs for those insets is read from the view's own window scene rather than `UIApplication.shared`, so the library stays compilable in app extensions. It builds in Swift 6 under complete strict concurrency.
+There are no layers to show: the package is one public class, `CoverImageTableViewController`, with no dependencies. The design is just how the work is split across the UIKit methods it overrides, each owning one job:
+
+```text
+setCoverImage(_:)       resize and vignette the image off the main thread, then show it on the main actor
+viewDidLayoutSubviews   size the cover for the current bounds and set the list's content insets
+scrollViewDidScroll     fade the bar from clear to solid, and stretch the cover on overscroll
+viewWillAppear          make the bar transparent over the cover, and remember its tint
+viewWillDisappear       put the bar's tint back, so the cover's colour never bleeds to the next screen
+```
+
+The cover lives in the table's own `backgroundView`, so it scrolls and stretches with the list at no extra cost. The status-bar height the insets need is read from the view's window scene, not `UIApplication.shared`, so the code still compiles in an app extension. It builds in Swift 6 with complete strict concurrency, and keeps no state beyond the current image and a few layout values. There is no networking and no persistence.
 
 ## Layout
 
