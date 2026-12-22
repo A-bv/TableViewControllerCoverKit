@@ -81,6 +81,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
     func testBarForeground_reappliesWhenToggledWhileResting() {
         let sut = makeSUT()
+        sut.viewWillAppear(false)  // on screen: the controller owns the bar
         sut.setCoverImage(makeImage())
         sut.tableView.contentOffset = CGPoint(x: 0, y: -400)
         sut.scrollViewDidScroll(sut.tableView)  // settle over the cover; no scroll happens after the toggle
@@ -89,6 +90,26 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertEqual(
             sut.navigationItem.standardAppearance?.titleTextAttributes[.foregroundColor] as? UIColor, .black,
             "toggling the flag while resting should re-apply the bar foreground at once, without a scroll")
+    }
+
+    func testBarTint_isRestoredWhenAFlagIsSetInViewDidLoad() {
+        final class ConfiguredInViewDidLoad: CoverImageTableViewController {
+            override func viewDidLoad() {
+                super.viewDidLoad()
+                usesLightBarContentOverCover = true  // exactly as the README's example does
+            }
+        }
+        let nav = UINavigationController()
+        nav.navigationBar.tintColor = .systemRed
+        let sut = ConfiguredInViewDidLoad()
+        nav.viewControllers = [sut]
+        sut.loadViewIfNeeded()        // fires viewDidLoad and its setter
+        sut.viewWillAppear(false)     // the controller takes over the bar
+        sut.viewWillDisappear(false)  // and hands it back on exit
+
+        XCTAssertEqual(
+            nav.navigationBar.tintColor, .systemRed,
+            "a flag set in viewDidLoad must not overwrite the bar's saved original tint")
     }
 
     func testExpandedBarHeight_appliesWithoutAManualLayoutCall() {

@@ -46,6 +46,7 @@ open class CoverImageTableViewController: UITableViewController {
     private var lastAppliedBarKey: CGFloat?
     private var maxSafeAreaTopSeen: CGFloat = 0
     private var savedBarTintColor: UIColor?
+    private var isOnScreen = false
 
     /// Sets (or replaces) the cover image. The resize and vignette run off the main thread, so the
     /// rendered image is assigned once ready, a short time after this call returns rather than
@@ -150,6 +151,7 @@ open class CoverImageTableViewController: UITableViewController {
 
     open override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        isOnScreen = true
         savedBarTintColor = navigationController?.navigationBar.tintColor
         lastAppliedBarKey = nil
         applyBarTransparency()
@@ -157,6 +159,7 @@ open class CoverImageTableViewController: UITableViewController {
 
     open override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        isOnScreen = false
         // `applyBarTransparency` mutates the *shared* navigation bar's tintColor, so restore it on
         // the way out — otherwise the cover's colour bleeds into whatever is shown next.
         navigationController?.navigationBar.tintColor = savedBarTintColor
@@ -188,10 +191,11 @@ open class CoverImageTableViewController: UITableViewController {
 
     /// Re-applies the bar appearance after a configuration change, so a colour or content style set
     /// while the controller is on screen and stationary takes effect at once instead of waiting for
-    /// the next scroll or re-appearance.
+    /// the next scroll. Gated on being on screen: off screen the shared bar is not ours to touch,
+    /// and `viewWillAppear` re-applies with the current values when the controller returns.
     private func reapplyBarAppearance() {
         lastAppliedBarKey = nil
-        if isViewLoaded { applyBarTransparency() }
+        if isOnScreen { applyBarTransparency() }
     }
 
     private func applyBarTransparency() {
