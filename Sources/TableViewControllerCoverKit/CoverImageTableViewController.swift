@@ -9,7 +9,7 @@ open class CoverImageTableViewController: UITableViewController {
     /// Overrides the resting top inset the cover leaves for the navigation bar. When `nil` (the
     /// default) the inset is derived from the safe-area top.
     public var expandedBarHeight: CGFloat? {
-        didSet { if isViewLoaded { view.setNeedsLayout() } }
+        didSet { if isViewLoaded, installedCoverSize != .zero { configureContentInsets() } }
     }
 
     /// Colour the navigation bar fades to as the list scrolls up past the cover image. Defaults to

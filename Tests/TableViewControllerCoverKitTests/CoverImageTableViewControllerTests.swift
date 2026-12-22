@@ -112,15 +112,30 @@ final class CoverImageTableViewControllerTests: XCTestCase {
             "a flag set in viewDidLoad must not overwrite the bar's saved original tint")
     }
 
-    func testExpandedBarHeight_appliesWithoutAManualLayoutCall() {
+    func testExpandedBarHeight_recomputesTheInsetImmediately() {
         let sut = makeSUT()
         sut.setCoverImage(makeImage())
+        sut.view.layoutIfNeeded()
         let before = sut.tableView.contentInset.top
 
-        sut.expandedBarHeight = 300  // the setter marks the view for layout...
-        sut.view.layoutIfNeeded()    // ...which this flushes, with no direct viewDidLayoutSubviews call
+        sut.expandedBarHeight = 300  // the setter recomputes the inset now, with no layout pass
 
         XCTAssertNotEqual(before, sut.tableView.contentInset.top)
+    }
+
+    func testBarBackground_reappliesWhenChangedWhileResting() {
+        let sut = makeSUT()
+        sut.viewWillAppear(false)  // on screen: the controller owns the bar
+        sut.setCoverImage(makeImage())
+        sut.tableView.contentOffset = CGPoint(x: 0, y: 600)  // scrolled past the cover: the bar is opaque
+        sut.scrollViewDidScroll(sut.tableView)
+        let before = sut.navigationItem.standardAppearance?.backgroundColor
+
+        sut.barBackgroundColor = .systemRed  // change while resting past the cover; no scroll after
+
+        XCTAssertNotEqual(
+            before, sut.navigationItem.standardAppearance?.backgroundColor,
+            "changing the bar colour while resting should re-apply it at once, without a scroll")
     }
 
     func testOverscroll_stretchesTheCoverWithTheSpringEffect() {
