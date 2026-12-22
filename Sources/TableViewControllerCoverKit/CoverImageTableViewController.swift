@@ -60,6 +60,9 @@ open class CoverImageTableViewController: UITableViewController {
         // Don't force the view to load from a data setter: if the view isn't loaded yet, the first
         // layout pass installs the cover at the right size.
         if isViewLoaded { installCoverIfNeeded() }
+        // Now that a cover exists, style the bar if we're on screen (e.g. a cover that arrives after
+        // the controller appeared); off screen, viewWillAppear handles it.
+        reapplyBarAppearance()
     }
 
     open override func viewDidLayoutSubviews() {
@@ -199,6 +202,8 @@ open class CoverImageTableViewController: UITableViewController {
     }
 
     private func applyBarTransparency() {
+        // With no cover set, this isn't a cover screen: leave the shared bar exactly as it is.
+        guard sourceImage != nil else { return }
         let key: CGFloat = barFadeProgress < 0 ? -1 : barFadeProgress
         guard key != lastAppliedBarKey else { return }
         lastAppliedBarKey = key

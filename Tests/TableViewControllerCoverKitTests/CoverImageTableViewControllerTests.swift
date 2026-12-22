@@ -138,6 +138,29 @@ final class CoverImageTableViewControllerTests: XCTestCase {
             "changing the bar colour while resting should re-apply it at once, without a scroll")
     }
 
+    func testBar_isLeftAloneWhenNoCoverIsSet() {
+        let nav = UINavigationController()
+        nav.navigationBar.tintColor = .systemRed
+        let sut = CoverImageTableViewController()  // no setCoverImage call
+        nav.viewControllers = [sut]
+        sut.loadViewIfNeeded()
+        sut.viewWillAppear(false)
+
+        XCTAssertNil(
+            sut.navigationItem.standardAppearance,
+            "with no cover, the controller should not impose a transparent bar appearance")
+        XCTAssertEqual(nav.navigationBar.tintColor, .systemRed, "and should not recolour the bar")
+    }
+
+    func testBar_stylesTheBarWhenACoverArrivesWhileOnScreen() {
+        let sut = makeSUT()
+        sut.viewWillAppear(false)  // on screen, no cover yet
+        XCTAssertNil(sut.navigationItem.standardAppearance)
+
+        sut.setCoverImage(makeImage())  // a cover arriving now should style the bar at once
+        XCTAssertNotNil(sut.navigationItem.standardAppearance)
+    }
+
     func testOverscroll_stretchesTheCoverWithTheSpringEffect() {
         let sut = makeSUT()
         sut.setCoverImage(makeImage())
