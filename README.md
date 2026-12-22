@@ -98,14 +98,14 @@ The cover lives in the table's own `backgroundView`, so it stays fixed behind th
 ```text
 Package.swift     the SPM manifest
 Sources/          the library and its Xcode preview
-Tests/            the XCTest suite
+Tests/            the XCTest suite and its snapshot baseline
 
 README.md         ┐
 LICENSE           ┘  docs, kept at root by convention
 
 .gitignore        the ignore rules
 
-.github/          CI workflow and the demo GIF
+.github/          CI workflow, demo GIF, and social preview
 ```
 
 ## License
