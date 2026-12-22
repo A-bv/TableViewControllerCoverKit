@@ -6,8 +6,9 @@ import UIKit
 /// live inside a `UINavigationController` for the bar fade.
 open class CoverImageTableViewController: UITableViewController {
 
-    /// Overrides the resting top inset the cover leaves for the navigation bar. When `nil` (the
-    /// default) the inset is derived from the safe-area top.
+    /// The resting height reserved at the top for the navigation bar over the cover. A larger value
+    /// lowers the list's top content inset by the same amount. When `nil` (the default) it follows
+    /// the safe-area top.
     public var expandedBarHeight: CGFloat? {
         didSet { if isViewLoaded, installedCoverSize != .zero { configureContentInsets() } }
     }
@@ -49,8 +50,8 @@ open class CoverImageTableViewController: UITableViewController {
     private var isOnScreen = false
 
     /// Sets (or replaces) the cover image. The resize and vignette run off the main thread, so the
-    /// rendered image is assigned once ready, a short time after this call returns rather than
-    /// synchronously (its first render can take noticeably longer than a frame).
+    /// cover appears a little after this returns, or after the first layout if you set it before the
+    /// view loads, never synchronously (its first render can take noticeably longer than a frame).
     public func setCoverImage(_ image: UIImage) {
         // A zero-dimension image (failed decode, empty asset) would divide by zero in the display
         // resize and render blank. Reject it and keep any cover already set.

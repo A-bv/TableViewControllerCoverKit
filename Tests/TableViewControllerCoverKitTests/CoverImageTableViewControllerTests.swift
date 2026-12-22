@@ -25,8 +25,9 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         }
     }
 
-    /// The cover normally renders off the main thread; tests render synchronously so assertions
-    /// don't race a wall-clock timeout (which is flaky on slow/contended CI runners).
+    /// The cover normally renders off the main thread. A test that asserts on the rendered image
+    /// calls this to render inline instead, so the assertion can't race a wall-clock timeout
+    /// (flaky on slow or contended CI runners).
     private func renderingSynchronously(_ sut: CoverImageTableViewController) {
         sut.rendersCoverSynchronously = true
     }

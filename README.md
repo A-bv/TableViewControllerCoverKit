@@ -75,9 +75,9 @@ If you override `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, 
 
 - **Large covers never stall scrolling.** The image is scaled to fill and rendered off the main thread.
 - **The cover's edges are gently darkened** with a vignette, so the bar's title and the first rows stay legible over bright artwork.
-- **It survives rotation and non-fullscreen scenes** like split view and sheets, re-rendering the cover for the new size.
+- **Rotation keeps the cover sharp**, re-rendering it for the new size (covered by a test). The same size-change path handles non-fullscreen scenes like split view and sheets, which the tests don't exercise.
 - **The navigation bar is left clean.** Its tint is restored when the controller disappears, so the cover's colour never bleeds into the next screen.
-- **Accessible.** The cover is decorative, so VoiceOver skips it, and the overscroll spring is suppressed when Reduce Motion is on.
+- **Accessible.** The cover is decorative, so VoiceOver skips it, and its overscroll stretch is dropped under Reduce Motion (the list's own bounce stays, as the system draws it).
 
 ## Architecture
 
