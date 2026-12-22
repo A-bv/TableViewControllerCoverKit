@@ -76,6 +76,29 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertEqual(titleColorOverCover(), .black)
     }
 
+    func testBarForeground_reappliesWhenToggledWhileResting() {
+        let sut = makeSUT()
+        sut.setCoverImage(makeImage())
+        sut.tableView.contentOffset = CGPoint(x: 0, y: -400)
+        sut.scrollViewDidScroll(sut.tableView)  // settle over the cover; no scroll happens after the toggle
+
+        sut.usesLightBarContentOverCover = false
+        XCTAssertEqual(
+            sut.navigationItem.standardAppearance?.titleTextAttributes[.foregroundColor] as? UIColor, .black,
+            "toggling the flag while resting should re-apply the bar foreground at once, without a scroll")
+    }
+
+    func testExpandedBarHeight_appliesWithoutAManualLayoutCall() {
+        let sut = makeSUT()
+        sut.setCoverImage(makeImage())
+        let before = sut.tableView.contentInset.top
+
+        sut.expandedBarHeight = 300  // the setter marks the view for layout...
+        sut.view.layoutIfNeeded()    // ...which this flushes, with no direct viewDidLayoutSubviews call
+
+        XCTAssertNotEqual(before, sut.tableView.contentInset.top)
+    }
+
     func testOverscroll_stretchesTheCoverWithTheSpringEffect() {
         let sut = makeSUT()
         sut.setCoverImage(makeImage())

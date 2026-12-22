@@ -8,19 +8,21 @@ open class CoverImageTableViewController: UITableViewController {
 
     /// Overrides the resting top inset the cover leaves for the navigation bar. When `nil` (the
     /// default) the inset is derived from the safe-area top.
-    public var expandedBarHeight: CGFloat?
+    public var expandedBarHeight: CGFloat? {
+        didSet { if isViewLoaded { view.setNeedsLayout() } }
+    }
 
     /// Colour the navigation bar fades to as the list scrolls up past the cover image. Defaults to
     /// `.systemBackground`.
     public var barBackgroundColor: UIColor = .systemBackground {
-        didSet { lastAppliedBarKey = nil }
+        didSet { reapplyBarAppearance() }
     }
 
     /// Whether the navigation bar's title and tint use light (white) content while the list rests
     /// over the cover image. Defaults to `true`, which suits a dark cover; set `false` for a light
     /// cover so the title and back button stay readable.
     public var usesLightBarContentOverCover = true {
-        didSet { lastAppliedBarKey = nil }
+        didSet { reapplyBarAppearance() }
     }
 
     private var barFadeProgress: CGFloat = -1
@@ -179,6 +181,14 @@ open class CoverImageTableViewController: UITableViewController {
     /// elastic spring is exactly the kind of decorative motion that setting turns off.
     static func overscrollStretch(restOffset: CGFloat, offset: CGFloat, reduceMotion: Bool) -> CGFloat {
         reduceMotion ? 0 : max(0, restOffset - offset)
+    }
+
+    /// Re-applies the bar appearance after a configuration change, so a colour or content style set
+    /// while the controller is on screen and stationary takes effect at once instead of waiting for
+    /// the next scroll or re-appearance.
+    private func reapplyBarAppearance() {
+        lastAppliedBarKey = nil
+        if isViewLoaded { applyBarTransparency() }
     }
 
     private func applyBarTransparency() {
