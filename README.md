@@ -91,17 +91,23 @@ The fade targets the standard-height bar, so large titles (`prefersLargeTitles`)
 
 ## Architecture
 
-There are no layers to show: the package is one public class, `CoverImageTableViewController`, with no dependencies. The design is just how the work is split across one setter and the four UIKit methods it overrides:
+The library is one public class for UIKit, `CoverImageTableViewController`: it has no app, no storage, no networking and no dependencies. Its work is split across one setter and the four UIKit methods it overrides:
 
-```text
-setCoverImage(_:)       take a new cover image, and install it once the view is loaded
-viewDidLayoutSubviews   size and install the cover, set the content insets, position the list on first layout
-scrollViewDidScroll     fade the bar from clear to solid, and stretch the cover on overscroll
-viewWillAppear          make the bar transparent over the cover, and save its original tint
-viewWillDisappear       restore the bar's tint, so the cover's colour never bleeds to the next screen
-```
+- **`setCoverImage(_:)`** takes a new cover image, and installs it once the view is loaded.
+- **`viewDidLayoutSubviews`** sizes and installs the cover, sets the content insets, and positions the list on the first layout.
+- **`scrollViewDidScroll`** fades the bar from clear to solid, and stretches the cover on overscroll.
+- **`viewWillAppear`** saves the bar's tint, then styles the bar if a cover is set.
+- **`viewWillDisappear`** restores the bar's tint.
 
-The cover lives in the table's own `backgroundView`, so it stays fixed behind the rows with no extra view to position; the overscroll stretch is a single height assignment in `scrollViewDidScroll`. The resize and the Core Image vignette run off the main thread, whichever path installs the cover. The status-bar height the insets need is read from the view's window scene, not `UIApplication.shared`, so the code still compiles in an app extension. It builds in Swift 6 with complete strict concurrency, and there is no networking or persistence.
+Design choices:
+
+- **Cover:** the cover is in the table's own `backgroundView`, so it stays fixed behind the rows. The overscroll stretch is one height assignment.
+- **Rendering:** the resize and the Core Image vignette run off the main thread. When a newer render starts, an older one that finishes late is dropped.
+  - e.g. a fast rotation, a replaced cover.
+- **Bar fade:** the bar's background goes from clear to `barBackgroundColor` over a short scroll distance. The title and the back button stay opaque and switch color halfway through the fade.
+- **Shared bar:** the bar's tint is shared with the other screens, so the class leaves it alone when its screen is not visible. A scroll that ends after the screen has left does not change the tint.
+- **App extensions:** the status-bar height comes from the view's window scene, not from `UIApplication.shared`, so the code compiles in an app extension.
+- **Concurrency:** the code builds in the Swift 6 language mode, which checks concurrency completely.
 
 ## Tests
 
