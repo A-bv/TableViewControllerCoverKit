@@ -1,6 +1,6 @@
 # TableViewControllerCoverKit
 
-A list that scrolls over its cover art, like the Music app. A `UITableViewController` that shows a cover image behind your list: as you scroll up, the navigation bar fades from transparent to a solid color; pull down and the image stretches with a spring (see the gif below).
+**A table list over a cover image: the navigation bar fades in as you scroll up, and the image stretches when you pull down.**
 
 [![CI](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml/badge.svg)](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml)
 ![Swift 6.0](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)
@@ -8,7 +8,7 @@ A list that scrolls over its cover art, like the Music app. A `UITableViewContro
 ![SPM](https://img.shields.io/badge/SPM-compatible-success)
 [![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE)
 
-It is a drop-in subclass with no dependencies: set a cover image, fill the table as usual, and the bar fade and the overscroll stretch are handled for you.
+It is a drop-in subclass with no dependencies.
 
 <p align="center">
   <img src=".github/demo.gif" alt="A list scrolling over a cover image that fades under the navigation bar" width="380">
@@ -16,24 +16,10 @@ It is a drop-in subclass with no dependencies: set a cover image, fill the table
 
 ## Install
 
-Requires iOS 15 or later and Xcode 16 or later (Swift 6).
-
 Swift Package Manager. In Xcode, **File ▸ Add Package Dependencies…** and paste the URL:
 
 ```
 https://github.com/A-bv/TableViewControllerCoverKit
-```
-
-or declare it in `Package.swift`:
-
-```swift
-.package(url: "https://github.com/A-bv/TableViewControllerCoverKit", from: "9.0.0")
-```
-
-and add the product to your target:
-
-```swift
-.product(name: "TableViewControllerCoverKit", package: "TableViewControllerCoverKit")
 ```
 
 ## Usage
@@ -83,10 +69,10 @@ The fade targets the standard-height bar, so large titles (`prefersLargeTitles`)
 
 ## Behavior
 
-- **Large covers never stall scrolling.** The image is scaled to fill and rendered off the main thread.
+- **Large covers never stall scrolling.**
 - **The cover's edges are gently darkened** with a vignette, so the bar's title and the first rows stay legible over bright artwork.
 - **Rotation keeps the cover sharp**, re-rendering it for the new size (covered by a test). The same size-change path handles non-fullscreen scenes like split view and sheets, which the tests don't exercise.
-- **The navigation bar is left clean.** Its tint is restored when the controller disappears, so the cover's color never bleeds into the next screen.
+- **The navigation bar is left clean,** so the cover's color never bleeds into the next screen.
 - **Accessible.** The cover is decorative, so VoiceOver skips it, and its overscroll stretch is dropped under Reduce Motion (the list's own bounce stays, as the system draws it).
 
 ## Architecture
