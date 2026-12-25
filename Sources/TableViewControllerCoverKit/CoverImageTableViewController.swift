@@ -222,7 +222,10 @@ open class CoverImageTableViewController: UITableViewController {
         navigationItem.standardAppearance = appearance
         navigationItem.scrollEdgeAppearance = appearance
         navigationItem.compactAppearance = appearance
-        navigationController?.navigationBar.tintColor = textColor
+        // The appearances above are this controller's own; the bar's tintColor is the shared object.
+        // Only touch it while we're the visible controller, so a late scroll after viewWillDisappear
+        // can't recolour the next screen's bar.
+        if isOnScreen { navigationController?.navigationBar.tintColor = textColor }
     }
 
     private nonisolated static func vignetted(_ image: UIImage) -> UIImage {

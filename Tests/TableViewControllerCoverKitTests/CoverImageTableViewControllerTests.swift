@@ -131,6 +131,22 @@ final class CoverImageTableViewControllerTests: XCTestCase {
             "a setting changed while off screen must not recolour the shared bar")
     }
 
+    func testScroll_afterDisappearLeavesTheNextScreensBarAlone() {
+        let sut = makeSUT()
+        let nav = UINavigationController(rootViewController: sut)
+        sut.setCoverImage(makeImage())
+        sut.viewWillAppear(false)     // on screen...
+        sut.viewWillDisappear(false)  // ...then a screen is pushed on top
+
+        nav.navigationBar.tintColor = .systemRed  // the bar now belongs to the screen on top
+        sut.tableView.contentOffset = CGPoint(x: 0, y: 600)  // a late scroll to a new fade position
+        sut.scrollViewDidScroll(sut.tableView)
+
+        XCTAssertEqual(
+            nav.navigationBar.tintColor, .systemRed,
+            "a scroll after the controller disappeared must not recolour the next screen's bar")
+    }
+
     func testExpandedBarHeight_recomputesTheInsetImmediately() {
         let sut = makeSUT()
         sut.setCoverImage(makeImage())
