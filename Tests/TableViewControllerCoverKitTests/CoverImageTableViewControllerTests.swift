@@ -448,21 +448,21 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertNotNil(cover?.image, "async render never assigned the cover image")
     }
 
-    /// The vignette darkens the edges, so a corner pixel must be darker than the centre. This pins
+    /// The vignette darkens the edges, so a corner pixel must be darker than the center. This pins
     /// that the Core Image stage actually runs — its failure path silently returns the input image,
     /// which would otherwise pass every other assertion.
-    func testVignette_darkensTheCornersRelativeToTheCentre() throws {
+    func testVignette_darkensTheCornersRelativeToTheCenter() throws {
         let sut = makeSUT()
         renderingSynchronously(sut)
         sut.setCoverImage(makeImage())
 
         let cover = try XCTUnwrap((sut.tableView.backgroundView?.subviews.first as? UIImageView)?.image)
-        let centre = pixelBrightness(cover, atX: 0.5, y: 0.5)
+        let center = pixelBrightness(cover, atX: 0.5, y: 0.5)
         let corner = pixelBrightness(cover, atX: 0.02, y: 0.02)
         // Require a visible gap: a uniform dim or a silent no-op (which returns the flat input image)
-        // leaves corner == centre and must not pass.
+        // leaves corner == center and must not pass.
         XCTAssertLessThan(
-            corner, centre - 5, "vignette should darken the corner (corner \(corner) vs centre \(centre))")
+            corner, center - 5, "vignette should darken the corner (corner \(corner) vs center \(center))")
     }
 
     /// Average brightness (0–255) of a single pixel of `image`, sampled at fractional coordinates.
