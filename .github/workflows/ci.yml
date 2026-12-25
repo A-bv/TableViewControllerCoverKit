@@ -12,7 +12,10 @@ concurrency:
 jobs:
   build-test:
     name: Build & Test
-    runs-on: macos-15
+    # Intel, because GitHub often has no Apple silicon Mac free and cancels
+    # the run after 15 minutes.
+    runs-on: macos-15-intel
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
