@@ -206,7 +206,13 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         sut.tableView.contentOffset = CGPoint(x: 0, y: -sut.view.bounds.height)
         sut.scrollViewDidScroll(sut.tableView)
 
-        XCTAssertGreaterThan(cover?.frame.height ?? 0, restingHeight)
+        // Reduce Motion (a global the simulator can carry between runs) suppresses the stretch, so
+        // assert the behaviour that matches the current setting instead of assuming motion is allowed.
+        if UIAccessibility.isReduceMotionEnabled {
+            XCTAssertEqual(cover?.frame.height ?? 0, restingHeight, "the stretch is suppressed under Reduce Motion")
+        } else {
+            XCTAssertGreaterThan(cover?.frame.height ?? 0, restingHeight)
+        }
     }
 
     func testBarAppearance_fadesInAsTheListScrollsOverTheImage() {
