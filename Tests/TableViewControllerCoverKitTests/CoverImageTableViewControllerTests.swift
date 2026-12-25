@@ -128,7 +128,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
         XCTAssertEqual(
             nav.navigationBar.tintColor, .systemRed,
-            "a setting changed while off screen must not recolour the shared bar")
+            "a setting changed while off screen must not recolor the shared bar")
     }
 
     func testScroll_afterDisappearLeavesTheNextScreensBarAlone() {
@@ -144,7 +144,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
         XCTAssertEqual(
             nav.navigationBar.tintColor, .systemRed,
-            "a scroll after the controller disappeared must not recolour the next screen's bar")
+            "a scroll after the controller disappeared must not recolor the next screen's bar")
     }
 
     func testExpandedBarHeight_recomputesTheInsetImmediately() {
@@ -170,7 +170,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
         XCTAssertNotEqual(
             before, sut.navigationItem.standardAppearance?.backgroundColor,
-            "changing the bar colour while resting should re-apply it at once, without a scroll")
+            "changing the bar color while resting should re-apply it at once, without a scroll")
     }
 
     func testBar_isLeftAloneWhenNoCoverIsSet() {
@@ -184,7 +184,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertNil(
             sut.navigationItem.standardAppearance,
             "with no cover, the controller should not impose a transparent bar appearance")
-        XCTAssertEqual(nav.navigationBar.tintColor, .systemRed, "and should not recolour the bar")
+        XCTAssertEqual(nav.navigationBar.tintColor, .systemRed, "and should not recolor the bar")
     }
 
     func testBar_stylesTheBarWhenACoverArrivesWhileOnScreen() {
@@ -207,7 +207,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         sut.scrollViewDidScroll(sut.tableView)
 
         // Reduce Motion (a global the simulator can carry between runs) suppresses the stretch, so
-        // assert the behaviour that matches the current setting instead of assuming motion is allowed.
+        // assert the behavior that matches the current setting instead of assuming motion is allowed.
         if UIAccessibility.isReduceMotionEnabled {
             XCTAssertEqual(cover?.frame.height ?? 0, restingHeight, "the stretch is suppressed under Reduce Motion")
         } else {
@@ -242,7 +242,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         let title = sut.navigationItem.standardAppearance?.titleTextAttributes[.foregroundColor] as? UIColor
         XCTAssertEqual(
             title?.cgColor.alpha ?? 0, 1, accuracy: 0.001,
-            "the title should stay opaque through the fade, switching colour rather than fading out")
+            "the title should stay opaque through the fade, switching color rather than fading out")
     }
 
     func testResize_reRendersCoverAndInsetsForTheNewBounds() {
@@ -528,7 +528,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
             fraction, 0.03, "cover snapshot drifted by \(Int(fraction * 100))%", file: file, line: line)
     }
 
-    /// Downsamples both images to a small fixed grid and counts colour channels that differ beyond a
+    /// Downsamples both images to a small fixed grid and counts color channels that differ beyond a
     /// threshold. The downsample blurs away sub-pixel noise while keeping real changes visible.
     private func channelDifference(
         _ lhs: UIImage, _ rhs: UIImage, grid: Int = 100, tolerance: Int = 16

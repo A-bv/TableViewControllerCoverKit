@@ -1,7 +1,7 @@
 import UIKit
 
 /// A `UITableViewController` that shows a cover image behind its list. As the list scrolls up, the
-/// navigation bar fades from transparent to a solid colour; pulling down past the top stretches the
+/// navigation bar fades from transparent to a solid color; pulling down past the top stretches the
 /// cover with a spring. Subclass it, call `setCoverImage(_:)`, and fill the table as usual; it must
 /// live inside a `UINavigationController` for the bar fade.
 open class CoverImageTableViewController: UITableViewController {
@@ -13,7 +13,7 @@ open class CoverImageTableViewController: UITableViewController {
         didSet { if isViewLoaded, installedCoverSize != .zero { configureContentInsets() } }
     }
 
-    /// Colour the navigation bar fades to as the list scrolls up past the cover image. Defaults to
+    /// Color the navigation bar fades to as the list scrolls up past the cover image. Defaults to
     /// `.systemBackground`.
     public var barBackgroundColor: UIColor = .systemBackground {
         didSet { reapplyBarAppearance() }
@@ -165,7 +165,7 @@ open class CoverImageTableViewController: UITableViewController {
         super.viewWillDisappear(animated)
         isOnScreen = false
         // `applyBarTransparency` mutates the *shared* navigation bar's tintColor, so restore it on
-        // the way out — otherwise the cover's colour bleeds into whatever is shown next.
+        // the way out — otherwise the cover's color bleeds into whatever is shown next.
         navigationController?.navigationBar.tintColor = savedBarTintColor
     }
 
@@ -193,7 +193,7 @@ open class CoverImageTableViewController: UITableViewController {
         reduceMotion ? 0 : max(0, restOffset - offset)
     }
 
-    /// Re-applies the bar appearance after a configuration change, so a colour or content style set
+    /// Re-applies the bar appearance after a configuration change, so a color or content style set
     /// while the controller is on screen and stationary takes effect at once instead of waiting for
     /// the next scroll. Gated on being on screen: off screen the shared bar is not ours to touch,
     /// and `viewWillAppear` re-applies with the current values when the controller returns.
@@ -211,7 +211,7 @@ open class CoverImageTableViewController: UITableViewController {
 
         let overImage = barFadeProgress < 0
         let coverForeground: UIColor = usesLightBarContentOverCover ? .white : .black
-        // Keep the title and back button fully opaque; switch their colour at the fade's midpoint
+        // Keep the title and back button fully opaque; switch their color at the fade's midpoint
         // instead of fading the alpha, so they stay readable the whole way up.
         let textColor: UIColor = (overImage || barFadeProgress < 0.5) ? coverForeground : .label
         let background: UIColor = overImage ? .clear : barBackgroundColor.withAlphaComponent(barFadeProgress)
@@ -226,7 +226,7 @@ open class CoverImageTableViewController: UITableViewController {
         navigationItem.compactAppearance = appearance
         // The appearances above are this controller's own; the bar's tintColor is the shared object.
         // Only touch it while we're the visible controller, so a late scroll after viewWillDisappear
-        // can't recolour the next screen's bar.
+        // can't recolor the next screen's bar.
         if isOnScreen { navigationController?.navigationBar.tintColor = textColor }
     }
 

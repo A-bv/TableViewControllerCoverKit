@@ -1,6 +1,6 @@
 # TableViewControllerCoverKit
 
-A list that scrolls over its cover art, like the Music app. A `UITableViewController` that shows a cover image behind your list: as you scroll up, the navigation bar fades from transparent to a solid colour; pull down and the image stretches with a spring (see the gif below).
+A list that scrolls over its cover art, like the Music app. A `UITableViewController` that shows a cover image behind your list: as you scroll up, the navigation bar fades from transparent to a solid color; pull down and the image stretches with a spring (see the gif below).
 
 [![CI](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml/badge.svg)](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml)
 ![Swift 6.0](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)
@@ -54,7 +54,7 @@ final class AlbumViewController: CoverImageTableViewController {
         setCoverImage(UIImage(named: "album-art")!)   // the image behind the list
 
         // Optional. All three have sensible defaults:
-        barBackgroundColor = .systemBackground        // colour the bar fades to past the cover
+        barBackgroundColor = .systemBackground        // color the bar fades to past the cover
         usesLightBarContentOverCover = true           // white bar title/tint over the cover; false for light art
         expandedBarHeight = nil                       // resting space for the bar (nil = from the safe area)
     }
@@ -86,7 +86,7 @@ The fade targets the standard-height bar, so large titles (`prefersLargeTitles`)
 - **Large covers never stall scrolling.** The image is scaled to fill and rendered off the main thread.
 - **The cover's edges are gently darkened** with a vignette, so the bar's title and the first rows stay legible over bright artwork.
 - **Rotation keeps the cover sharp**, re-rendering it for the new size (covered by a test). The same size-change path handles non-fullscreen scenes like split view and sheets, which the tests don't exercise.
-- **The navigation bar is left clean.** Its tint is restored when the controller disappears, so the cover's colour never bleeds into the next screen.
+- **The navigation bar is left clean.** Its tint is restored when the controller disappears, so the cover's color never bleeds into the next screen.
 - **Accessible.** The cover is decorative, so VoiceOver skips it, and its overscroll stretch is dropped under Reduce Motion (the list's own bounce stays, as the system draws it).
 
 ## Architecture
