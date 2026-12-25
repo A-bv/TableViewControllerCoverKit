@@ -16,6 +16,8 @@ It is a drop-in subclass with no dependencies: set a cover image, fill the table
 
 ## Install
 
+Requires iOS 15 or later and Xcode 16 or later (Swift 6).
+
 Swift Package Manager. In Xcode, **File ▸ Add Package Dependencies…** and paste the URL:
 
 ```
@@ -26,6 +28,12 @@ or declare it in `Package.swift`:
 
 ```swift
 .package(url: "https://github.com/A-bv/TableViewControllerCoverKit", from: "9.0.0")
+```
+
+and add the product to your target:
+
+```swift
+.product(name: "TableViewControllerCoverKit", package: "TableViewControllerCoverKit")
 ```
 
 ## Usage
@@ -71,6 +79,8 @@ window.rootViewController = UINavigationController(rootViewController: AlbumView
 
 If you override `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, or `scrollViewDidScroll`, call `super`, since the effects run inside them.
 
+The fade targets the standard-height bar, so large titles (`prefersLargeTitles`) aren't supported.
+
 ## Behavior
 
 - **Large covers never stall scrolling.** The image is scaled to fill and rendered off the main thread.
@@ -93,20 +103,15 @@ viewWillDisappear       restore the bar's tint, so the cover's colour never blee
 
 The cover lives in the table's own `backgroundView`, so it stays fixed behind the rows with no extra view to position; the overscroll stretch is a single height assignment in `scrollViewDidScroll`. The resize and the Core Image vignette run off the main thread, whichever path installs the cover. The status-bar height the insets need is read from the view's window scene, not `UIApplication.shared`, so the code still compiles in an app extension. It builds in Swift 6 with complete strict concurrency, and there is no networking or persistence.
 
-## Layout
+## Tests
 
-```text
-Package.swift     the SPM manifest
-Sources/          the library and its Xcode preview
-Tests/            the XCTest suite and its snapshot baseline
+The package is iOS-only, so run the suite on a simulator:
 
-README.md         ┐
-LICENSE           ┘  docs, kept at root by convention
-
-.gitignore        the ignore rules
-
-.github/          CI workflow, demo GIF, and social preview
 ```
+xcodebuild test -scheme TableViewControllerCoverKit -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
+It covers the layout, the bar fade, rotation and accessibility, with a committed snapshot of the rendered cover.
 
 ## License
 
