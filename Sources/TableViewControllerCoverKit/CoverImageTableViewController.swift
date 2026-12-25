@@ -211,7 +211,9 @@ open class CoverImageTableViewController: UITableViewController {
 
         let overImage = barFadeProgress < 0
         let coverForeground: UIColor = usesLightBarContentOverCover ? .white : .black
-        let textColor: UIColor = overImage ? coverForeground : .label.withAlphaComponent(barFadeProgress)
+        // Keep the title and back button fully opaque; switch their colour at the fade's midpoint
+        // instead of fading the alpha, so they stay readable the whole way up.
+        let textColor: UIColor = (overImage || barFadeProgress < 0.5) ? coverForeground : .label
         let background: UIColor = overImage ? .clear : barBackgroundColor.withAlphaComponent(barFadeProgress)
 
         let appearance = UINavigationBarAppearance()

@@ -227,6 +227,18 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertEqual(scrolledAlpha, 1, accuracy: 0.01)
     }
 
+    func testBarForeground_staysOpaqueThroughTheFade() {
+        let sut = makeSUT()
+        sut.setCoverImage(makeImage())
+        sut.tableView.contentOffset = CGPoint(x: 0, y: 25)  // mid-fade (the fade spans 50 points)
+        sut.scrollViewDidScroll(sut.tableView)
+
+        let title = sut.navigationItem.standardAppearance?.titleTextAttributes[.foregroundColor] as? UIColor
+        XCTAssertEqual(
+            title?.cgColor.alpha ?? 0, 1, accuracy: 0.001,
+            "the title should stay opaque through the fade, switching colour rather than fading out")
+    }
+
     func testResize_reRendersCoverAndInsetsForTheNewBounds() {
         let sut = makeSUT(width: 390, height: 844)
         sut.setCoverImage(makeImage())
