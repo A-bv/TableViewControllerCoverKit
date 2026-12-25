@@ -241,19 +241,22 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
     func testResize_reRendersCoverAndInsetsForTheNewBounds() {
         let sut = makeSUT(width: 390, height: 844)
+        renderingSynchronously(sut)
         sut.setCoverImage(makeImage())
 
         let cover = { sut.tableView.backgroundView?.subviews.first as? UIImageView }
         let portraitInset = sut.tableView.contentInset.top
-        let portraitCoverHeight = cover()?.frame.height
+        let portraitImageHeight = cover()?.image?.size.height
 
         // Simulate a rotation / resize to a shorter, wider layout.
         sut.view.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
         sut.view.layoutIfNeeded()
 
         XCTAssertNotEqual(portraitInset, sut.tableView.contentInset.top)
-        XCTAssertNotEqual(portraitCoverHeight, cover()?.frame.height)
-        XCTAssertEqual(cover()?.frame.height ?? 0, 390 / 2 + 22, accuracy: 0.5)
+        XCTAssertNotEqual(portraitImageHeight, cover()?.image?.size.height)
+        // Assert on the rendered image's own size, not the view frame: an overscroll stretch inflates
+        // the frame but leaves the image alone, so this pins the actual render to the new bounds.
+        XCTAssertEqual(cover()?.image?.size.height ?? 0, 390 / 2 + 22, accuracy: 0.5)
     }
 
     func testRotation_recomputesTheInsetFromTheNewSafeArea() {
