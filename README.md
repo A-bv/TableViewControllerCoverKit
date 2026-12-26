@@ -16,7 +16,7 @@ It is a drop-in subclass with no dependencies.
 
 ## Install
 
-Swift Package Manager. In Xcode, **File ▸ Add Package Dependencies…** and paste the URL:
+In Xcode, **File ▸ Add Package Dependencies…** and paste:
 
 ```
 https://github.com/A-bv/TableViewControllerCoverKit
@@ -105,13 +105,11 @@ Design choices:
 
 ## Tests
 
-The package is iOS-only, so run the suite on a simulator:
-
-```
+```sh
 xcodebuild test -scheme TableViewControllerCoverKit -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-It covers the layout, the bar fade, rotation and accessibility, with a committed snapshot of the rendered cover.
+The tests cover the layout, the bar fade, rotation and accessibility, and compare the rendered cover with a recorded picture.
 
 ## License
 
