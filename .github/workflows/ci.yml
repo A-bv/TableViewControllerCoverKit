@@ -24,4 +24,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # On a cold machine, xcodebuild finds no simulator until they are listed.
+      - run: xcrun simctl list devices available
       - run: xcodebuild test -scheme TableViewControllerCoverKit -destination 'platform=iOS Simulator,name=iPhone 16 Pro'
