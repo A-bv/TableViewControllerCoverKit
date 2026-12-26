@@ -76,12 +76,11 @@ The fade targets the standard-height bar, so large titles (`prefersLargeTitles`)
 
 ## Accessibility
 
-Covered by tests, but not reviewed against WCAG 2.1 AA.
+**Grade: 1/3.** Some checks done, no full WCAG 2.1 AA review.
 
-- **VoiceOver:** it skips the cover, which is decorative.
-- **Reduce Motion:** the cover no longer stretches. The list's own bounce stays, as the system draws it.
-- **Title contrast:** not measured. It depends on your image, so choose light or dark bar content to match it.
-  - e.g. `usesLightBarContentOverCover = false` for light art.
+- **Works:** VoiceOver skips the decorative cover, and the cover does not stretch with Reduce Motion.
+- **Up to your app:** the contrast of the title over your image, e.g. `usesLightBarContentOverCover = false` for light art.
+- **Not checked:** large text and keyboard use.
 
 ## Architecture
 
