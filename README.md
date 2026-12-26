@@ -77,23 +77,31 @@ The fade targets the standard-height bar, so large titles (`prefersLargeTitles`)
 
 ## Architecture
 
-The library is one public class for UIKit, `CoverImageTableViewController`: it has no app, no storage, no networking and no dependencies. Its work is split across one setter and the four UIKit methods it overrides:
+The library is one public class, a UIKit table view controller: it has no app, no storage and no networking. The class works at these moments:
 
-- **`setCoverImage(_:)`** takes a new cover image, and installs it once the view is loaded.
-- **`viewDidLayoutSubviews`** sizes and installs the cover, sets the content insets, and positions the list on the first layout.
-- **`scrollViewDidScroll`** fades the bar from clear to solid, and stretches the cover on overscroll.
-- **`viewWillAppear`** saves the bar's tint, then styles the bar if a cover is set.
-- **`viewWillDisappear`** restores the bar's tint.
+- **Setting a cover** keeps the new image, and installs it once the view is loaded.
+  - e.g. `setCoverImage(_:)`.
+- **Appearing** saves the navigation bar's tint (the color of its buttons), then styles the bar if a cover is set.
+  - e.g. `viewWillAppear`.
+- **Each layout** sizes and installs the cover, sets the list's top inset so the cover shows above the rows, and scrolls the list to its top the first time.
+  - e.g. `viewDidLayoutSubviews`.
+- **Each scroll** fades the bar from clear to solid, and stretches the cover when the list is pulled past its top.
+  - e.g. `scrollViewDidScroll`.
+- **Disappearing** restores the tint.
+  - e.g. `viewWillDisappear`.
 
 Design choices:
 
-- **Cover:** the cover is in the table's own `backgroundView`, so it stays fixed behind the rows. The overscroll stretch is one height assignment.
-- **Rendering:** the resize and the Core Image vignette run off the main thread. When a newer render starts, an older one that finishes late is dropped.
+- **Cover:** the cover is in the table's `backgroundView`, so it stays fixed behind the rows.
+- **Stretch:** the cover's height grows by the distance the list is pulled.
+- **Rendering:** the cover's resize and its Core Image vignette run off the main thread.
+- **Latest render:** a render that finishes after a newer one has started is dropped.
   - e.g. a fast rotation, a replaced cover.
-- **Bar fade:** the bar's background goes from clear to `barBackgroundColor` over a short scroll distance. The title and the back button stay opaque and switch color halfway through the fade.
-- **Shared bar:** the bar's tint is shared with the other screens, so the class leaves it alone when its screen is not visible. A scroll that ends after the screen has left does not change the tint.
+- **Bar fade:** the bar's background fades in over a short scroll distance. The class sets it with a `UINavigationBarAppearance` on its own screen's navigation item, so no other screen's bar changes. The title and the bar's buttons stay opaque and switch color halfway through the fade.
+- **Shared bar:** the tint belongs to the bar that every screen shares, so the class leaves it alone when its screen is not visible.
+  - e.g. a scroll that ends after the screen has left does not change the tint.
 - **App extensions:** the status-bar height comes from the view's window scene, not from `UIApplication.shared`, so the code compiles in an app extension.
-- **Concurrency:** the code builds in the Swift 6 language mode, which checks concurrency completely.
+- **Concurrency (Swift 6):** the code passes Swift 6's strict concurrency checks.
 
 ## Tests
 
