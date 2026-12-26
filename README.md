@@ -70,10 +70,18 @@ The fade targets the standard-height bar, so large titles (`prefersLargeTitles`)
 ## Behavior
 
 - **Large covers never stall scrolling.**
-- **The cover's edges are gently darkened** with a vignette, so the bar's title and the first rows stay legible over bright artwork.
+- **The cover's edges are gently darkened** with a vignette, so the bar's title and the first rows are easier to read over bright artwork.
 - **Rotation keeps the cover sharp**, re-rendering it for the new size (covered by a test). The same size-change path handles non-fullscreen scenes like split view and sheets, which the tests don't exercise.
 - **The navigation bar is left clean,** so the cover's color never bleeds into the next screen.
-- **Accessible.** The cover is decorative, so VoiceOver skips it, and its overscroll stretch is dropped under Reduce Motion (the list's own bounce stays, as the system draws it).
+
+## Accessibility
+
+Covered by tests, but not reviewed against WCAG 2.1 AA.
+
+- **VoiceOver:** it skips the cover, which is decorative.
+- **Reduce Motion:** the cover no longer stretches. The list's own bounce stays, as the system draws it.
+- **Title contrast:** not measured. It depends on your image, so choose light or dark bar content to match it.
+  - e.g. `usesLightBarContentOverCover = false` for light art.
 
 ## Architecture
 
