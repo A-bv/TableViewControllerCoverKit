@@ -1,14 +1,12 @@
 # TableViewControllerCoverKit
 
-**A table list over a cover image: the navigation bar fades in as you scroll up, and the image stretches when you pull down.**
+**A table list over a cover picture: the picture stretches when you pull down, and the navigation bar fades in when you scroll up.**
 
 [![CI](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml/badge.svg)](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml)
 ![Swift 6.0](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)
 ![iOS 15+](https://img.shields.io/badge/iOS-15%2B-007AFF?logo=apple&logoColor=white)
 ![SPM](https://img.shields.io/badge/SPM-compatible-success)
 [![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE)
-
-It is a drop-in subclass with no dependencies.
 
 <p align="center">
   <img src=".github/demo.gif" alt="A list scrolling over a cover image that fades under the navigation bar" width="380">
@@ -24,7 +22,7 @@ https://github.com/A-bv/TableViewControllerCoverKit
 
 ## Usage
 
-Subclass `CoverImageTableViewController`, give it a cover image, and fill the table like any table view controller:
+Subclass `CoverImageTableViewController`, give it a picture, and fill the table as usual:
 
 ```swift
 import UIKit
@@ -57,25 +55,23 @@ final class AlbumViewController: CoverImageTableViewController {
 }
 ```
 
-Your controller has to live in a `UINavigationController`, since that is the bar it fades in:
+Put it in a navigation controller, whose bar it fades in:
 
 ```swift
 window.rootViewController = UINavigationController(rootViewController: AlbumViewController())
 ```
 
-If you override `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, `scrollViewDidScroll`, or `traitCollectionDidChange`, call `super`, since the effects run inside them.
-
-The fade targets the standard-height bar, so large titles (`prefersLargeTitles`) aren't supported.
-
-A screen you present over the cover with `.overFullScreen` keeps the cover's light status bar unless you set its `modalPresentationCapturesStatusBarAppearance = true`.
+- **Overriding:** call `super` in `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, `scrollViewDidScroll` and `traitCollectionDidChange`, since the effects run there.
+- **Large titles:** not supported.
+- **Screens shown with `.overFullScreen`:** they keep the status bar of the cover, unless you set `modalPresentationCapturesStatusBarAppearance = true` on them.
 
 ## Behavior
 
-- **Before any scrolling or search, the bar's title, buttons and clock stay readable over the cover,** dark on a light photo or light on a dark one. In dark mode they are light by default, over a shade when the photo needs it.
-- **Large covers never stall scrolling.**
-- **The cover's edges are gently darkened** with a vignette, so the first rows are easier to read over bright artwork.
-- **Rotation keeps the cover sharp**, re-rendering it for the new size (covered by a test). The same size-change path handles non-fullscreen scenes like split view and sheets, which the tests don't exercise.
-- **The navigation bar is left clean,** so the cover's color never bleeds into the next screen.
+- **Readable bar:** the title, the buttons and the clock turn dark over a light picture, and light over a dark one. In dark mode they stay light. The picture gets a shade when it needs one. This holds until the user scrolls or searches.
+- **Large pictures:** they are prepared in the background, so scrolling stays smooth.
+- **Rotation:** the picture is drawn again for the new size, so it stays sharp.
+- **Next screen:** it gets the navigation bar back as it was.
+- **Reduce Motion:** when this iPhone setting is on, the picture doesn't stretch.
 
 ## Accessibility
 
@@ -85,32 +81,10 @@ A screen you present over the cover with `.overFullScreen` keeps the cover's lig
 
 ## Architecture
 
-The library is one public table view controller, with a small `BarContentStyle` enum for the bar's content: it has no app, no storage and no networking. The class works at these moments:
+The library is one table view controller that you subclass:
 
-- **Setting a cover** keeps the new image, and installs it once the view is loaded.
-  - e.g. `setCoverImage(_:)`.
-- **Appearing** saves the navigation bar's tint and style (the color of its buttons and the status-bar clock), then styles the bar if a cover is set.
-  - e.g. `viewWillAppear`.
-- **Each layout** sizes and installs the cover, sets the list's top inset so the cover shows above the rows, and scrolls the list to its top the first time.
-  - e.g. `viewDidLayoutSubviews`.
-- **Each scroll** fades the bar from clear to solid, and stretches the cover when the list is pulled past its top.
-  - e.g. `scrollViewDidScroll`.
-- **Disappearing** restores the tint and style.
-  - e.g. `viewWillDisappear`.
-
-Design choices:
-
-- **Cover:** the cover is in the table's `backgroundView`, so it stays fixed behind the rows.
-- **Stretch:** the cover's height grows by the distance the list is pulled.
-- **Rendering:** the cover's resize and its Core Image vignette run off the main thread.
-- **Latest render:** a render that finishes after a newer one has started is dropped.
-  - e.g. a fast rotation, a replaced cover.
-- **Bar fade:** the bar's background fades in over a short scroll distance. The class sets it with a `UINavigationBarAppearance` on its own screen's navigation item, so no other screen's bar changes. The title and the bar's buttons stay opaque and switch color halfway through the fade.
-- **Readable bar:** `.automatic` samples the strip of cover behind the bar and picks dark content on a light photo, or white content over the least shade the photo needs. In dark mode it always picks white, because iOS 26 can keep the buttons white over a light photo.
-- **Shared bar:** the tint and style belong to the bar that every screen shares, so the class saves them on the way in, restores them on the way out, and leaves them alone when its screen is not visible.
-  - e.g. a scroll that ends after the screen has left does not change the tint.
-- **App extensions:** the status-bar height comes from the view's window scene, not from `UIApplication.shared`, so the code compiles in an app extension.
-- **Concurrency (Swift 6):** the code passes Swift 6's strict concurrency checks.
+- **Cover:** sits behind the rows, so it stays in place while the list scrolls.
+- **Bar:** its color follows the scroll. The library reads the part of the picture behind it to choose dark or light text.
 
 ## Tests
 
@@ -118,7 +92,7 @@ Design choices:
 xcodebuild test -scheme TableViewControllerCoverKit -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-The tests cover the layout, the bar fade, rotation and accessibility, and compare the rendered cover with a recorded picture.
+The tests cover the layout, the bar, rotation and accessibility, and compare the picture with a recorded one.
 
 ## License
 
