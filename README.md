@@ -71,7 +71,7 @@ A screen you present over the cover with `.overFullScreen` keeps the cover's lig
 
 ## Behavior
 
-- **The bar's title, buttons and clock stay readable over any cover,** dark on a light photo or light on a dark one. In dark mode they are light by default, over a shade when the photo needs it.
+- **Before any scrolling or search, the bar's title, buttons and clock stay readable over the cover,** dark on a light photo or light on a dark one. In dark mode they are light by default, over a shade when the photo needs it.
 - **Large covers never stall scrolling.**
 - **The cover's edges are gently darkened** with a vignette, so the first rows are easier to read over bright artwork.
 - **Rotation keeps the cover sharp**, re-rendering it for the new size (covered by a test). The same size-change path handles non-fullscreen scenes like split view and sheets, which the tests don't exercise.
@@ -81,7 +81,7 @@ A screen you present over the cover with `.overFullScreen` keeps the cover's lig
 
 **Grade: 2/3.** Every WCAG 2.1 AA criterion reviewed on December 27, 2026, two still open.
 
-**To reach 3/3:** keep the bar's title and the highlighted rows readable over any cover, let a keyboard reach the back button, then listen to it with VoiceOver.
+**To reach 3/3:** keep the bar readable while the list scrolls or a search is open, keep the highlighted rows readable over a dark cover, let a keyboard reach the back button, then listen to it with VoiceOver.
 
 ## Architecture
 
