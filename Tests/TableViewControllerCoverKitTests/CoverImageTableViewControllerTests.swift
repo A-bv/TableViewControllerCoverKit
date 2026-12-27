@@ -724,7 +724,8 @@ final class CoverImageTableViewControllerTests: XCTestCase {
     /// stable enough to snapshot across machines.
     private func gradientCover(_ side: CGFloat = 400) -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
-            let colors = [UIColor.systemIndigo.cgColor, UIColor.systemTeal.cgColor] as CFArray
+            let light = UITraitCollection(userInterfaceStyle: .light)  // the same colors in dark mode too
+            let colors = [UIColor.systemIndigo, .systemTeal].map { $0.resolvedColor(with: light).cgColor } as CFArray
             let gradient = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1])!
             context.cgContext.drawLinearGradient(
