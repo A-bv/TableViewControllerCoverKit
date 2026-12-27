@@ -19,11 +19,17 @@ open class CoverImageTableViewController: UITableViewController {
         didSet { reapplyBarAppearance() }
     }
 
-    /// Whether the navigation bar's title and tint use light (white) content while the list rests
-    /// over the cover image. Defaults to `true`, which suits a dark cover; set `false` for a light
-    /// cover so the title and back button stay readable.
-    public var usesLightBarContentOverCover = true {
-        didSet { reapplyBarAppearance() }
+    /// How the title, buttons and the status-bar clock are kept readable over the cover. Defaults to
+    /// `.automatic`, which samples the cover and uses dark content on a light photo or white content
+    /// on a dark or busy one. Use `.light` or `.dark` to force the content color and skip sampling.
+    public var barContentStyle: BarContentStyle = .automatic {
+        didSet {
+            guard barContentStyle != oldValue else { return }
+            sampledBarKey = nil
+            if barContentStyle != .automatic { applyShade(CoverBarShade.Shade(textIsDark: false, opacity: 0)) }
+            reapplyBarAppearance()
+            recomputeShadeIfNeeded()
+        }
     }
 
     private var barFadeProgress: CGFloat = -1
@@ -39,6 +45,7 @@ open class CoverImageTableViewController: UITableViewController {
 
     private let coverImageView = UIImageView()
     private let coverBackgroundView = UIView()
+    private let coverScrimView = CoverScrimView()
 
     private var sourceImage: UIImage?
     private var installedCoverSize: CGSize = .zero
@@ -47,7 +54,28 @@ open class CoverImageTableViewController: UITableViewController {
     private var lastAppliedBarKey: CGFloat?
     private var maxSafeAreaTopSeen: CGFloat = 0
     private var savedBarTintColor: UIColor?
+    private var savedBarStyle: UIBarStyle?
     private var isOnScreen = false
+
+    // The automatic-shade state. `sampledBarKey` records what the current scrim was computed for, so
+    // the sampling only re-runs when one of those values actually changes;
+    // `shadeGeneration` drops a late off-main sampling that a newer one has superseded.
+    private struct ShadeKey: Equatable {
+        var size: CGSize
+        var barHeight: CGFloat
+        var allowsDarkContent: Bool
+        var backdrop: UIColor
+    }
+    private var sampledBarKey: ShadeKey?
+    private var shadeGeneration = 0
+    private var scrimOpacity: CGFloat = 0
+    // Whether the sampled cover is light enough for dark bar content over a white veil (set by the
+    // automatic shade). White content over a black scrim otherwise.
+    private var shadeTextIsDark = false
+    // Whether the status-bar clock should be light (white content over the cover). Drives both the
+    // shared bar's barStyle and `preferredStatusBarStyle`, so the clock is right whether the host's
+    // navigation controller reads barStyle or forwards the style to this controller.
+    private var prefersLightStatusBar = false
 
     /// Sets (or replaces) the cover image. The resize and vignette run off the main thread, so the
     /// cover appears a little after this returns, or after the first layout if you set it before the
@@ -58,6 +86,8 @@ open class CoverImageTableViewController: UITableViewController {
         guard image.size.width > 0, image.size.height > 0 else { return }
         sourceImage = image
         installedCoverSize = .zero
+        // Force the shade to re-sample for the new image, even if it resolves to the same cover size.
+        sampledBarKey = nil
         // Don't force the view to load from a data setter: if the view isn't loaded yet, the first
         // layout pass installs the cover at the right size.
         if isViewLoaded { installCoverIfNeeded() }
@@ -90,6 +120,9 @@ open class CoverImageTableViewController: UITableViewController {
         coverImageView.isAccessibilityElement = false  // decorative; VoiceOver skips the cover
         coverImageView.frame = CGRect(origin: .zero, size: size)
         if coverImageView.superview == nil { coverBackgroundView.addSubview(coverImageView) }
+        // The scrim sits above the cover but below the list, so it darkens only the photo behind the
+        // bar. Added after the image view so the image view stays the background's first subview.
+        if coverScrimView.superview == nil { coverBackgroundView.addSubview(coverScrimView) }
         tableView.backgroundView = coverBackgroundView
         configureContentInsets()
 
@@ -128,13 +161,78 @@ open class CoverImageTableViewController: UITableViewController {
         CGSize(width: view.bounds.width, height: view.bounds.height / 2 + Constants.coverOverlap)
     }
 
+    // MARK: - Automatic shade
+
+    /// Samples the cover behind the bar (off the main thread, like the cover render) and installs the
+    /// scrim that photo needs, so white title, buttons and clock stay readable. Gated so it only runs
+    /// when the cover, its size or the bar height actually changes — never per scroll frame.
+    private func recomputeShadeIfNeeded() {
+        guard barContentStyle == .automatic, let sourceImage, installedCoverSize != .zero else { return }
+        let barHeight = maxSafeAreaTopSeen
+        guard barHeight > 0 else { return }
+        // Dark content is only reliable in light interface mode (see `CoverBarShade.choose`), so the
+        // choice — and thus the key it's cached under — depends on the current interface style.
+        let allowsDarkContent = traitCollection.userInterfaceStyle != .dark
+        // A transparent cover shows the table's background through it; resolve it now, on the main actor,
+        // so the off-main sampling composites over what the eye sees rather than reading it as black.
+        let backdrop = (tableView.backgroundColor ?? .systemBackground).resolvedColor(with: traitCollection)
+        let key = ShadeKey(
+            size: installedCoverSize, barHeight: barHeight, allowsDarkContent: allowsDarkContent, backdrop: backdrop)
+        guard key != sampledBarKey else { return }
+        sampledBarKey = key
+        shadeGeneration += 1
+        let generation = shadeGeneration
+        let coverSize = coverDisplaySize
+        let compute: @Sendable () -> CoverBarShade.Shade = {
+            CoverBarShade.choose(
+                for: sourceImage, coverSize: coverSize, barHeight: barHeight,
+                allowsDarkContent: allowsDarkContent, background: backdrop)
+        }
+        // Drop a late sampling that a newer cover or size has superseded, the same way the render does.
+        let apply: @MainActor (CoverBarShade.Shade) -> Void = { [weak self] shade in
+            guard let self, self.shadeGeneration == generation else { return }
+            self.applyShade(shade)
+        }
+        guard !rendersCoverSynchronously else { return apply(compute()) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let shade = compute()
+            Task { @MainActor in apply(shade) }
+        }
+    }
+
+    /// Stores the chosen content color and overlay, shows it, and re-applies the bar so the title,
+    /// buttons and status bar follow.
+    private func applyShade(_ shade: CoverBarShade.Shade) {
+        shadeTextIsDark = shade.textIsDark
+        scrimOpacity = shade.opacity
+        updateScrim()
+        reapplyBarAppearance()
+    }
+
+    /// Sizes the scrim to the bar area plus its fade and paints it: a black scrim for white content,
+    /// a white veil for dark content. A non-automatic style, or a cover that needs none, leaves it clear.
+    private func updateScrim() {
+        // Reading the bar area and the scrim's bounds touches `view`, which would force the view to
+        // load. Setting `barContentStyle` (which applies a shade) before the view loads must not do
+        // that — the first layout pass installs the scrim once the view is up.
+        guard isViewLoaded else { return }
+        // The real bar's area, not `expandedBarHeight`, which only moves the list.
+        let barArea = maxSafeAreaTopSeen
+        coverScrimView.frame = CGRect(
+            x: 0, y: 0, width: view.bounds.width, height: barArea + CoverScrimView.fadeHeight)
+        coverScrimView.apply(
+            color: shadeTextIsDark ? .white : .black,
+            opacity: barContentStyle == .automatic ? scrimOpacity : 0,
+            barHeight: barArea)
+    }
+
     private func configureContentInsets() {
         // Ratchets upward within a given size: the safe-area top can momentarily collapse (e.g. the
         // bar hiding mid-transition) and we don't want the cover or content to jump when it does.
         // The ratchet is reset on a real size change (see installCoverIfNeeded) so a rotation to a
         // shorter safe area still takes effect.
         maxSafeAreaTopSeen = max(maxSafeAreaTopSeen, view.safeAreaInsets.top)
-        let barArea = expandedBarHeight.map { $0 + statusBarHeight } ?? maxSafeAreaTopSeen
+        let barArea = resolvedBarArea
         let halfHeight = view.bounds.height / 2
         let indicator =
             halfHeight - (barArea - statusBarHeight) + Constants.coverOverlap + Constants.scrollIndicatorPadding
@@ -144,6 +242,14 @@ open class CoverImageTableViewController: UITableViewController {
         // pull the first rows up underneath the cover.
         tableView.contentInset.top = max(0, halfHeight - barArea)
         tableView.verticalScrollIndicatorInsets.top = max(0, indicator)
+        updateScrim()
+        recomputeShadeIfNeeded()
+    }
+
+    /// The resting height the bar and status bar occupy over the cover: an explicit
+    /// `expandedBarHeight` plus the status bar, otherwise the tallest safe-area top seen for this size.
+    private var resolvedBarArea: CGFloat {
+        expandedBarHeight.map { $0 + statusBarHeight } ?? maxSafeAreaTopSeen
     }
 
     // Resolved from the view's own window scene only — deliberately avoids `UIApplication.shared`
@@ -157,6 +263,7 @@ open class CoverImageTableViewController: UITableViewController {
         super.viewWillAppear(animated)
         isOnScreen = true
         savedBarTintColor = navigationController?.navigationBar.tintColor
+        savedBarStyle = navigationController?.navigationBar.barStyle
         lastAppliedBarKey = nil
         applyBarTransparency()
     }
@@ -164,9 +271,29 @@ open class CoverImageTableViewController: UITableViewController {
     open override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isOnScreen = false
-        // `applyBarTransparency` mutates the *shared* navigation bar's tintColor, so restore it on
-        // the way out — otherwise the cover's color bleeds into whatever is shown next.
+        // `applyBarTransparency` mutates the *shared* navigation bar's tintColor and barStyle, so
+        // restore both on the way out — otherwise the cover's color, and its light status bar,
+        // bleed into whatever is shown next.
         navigationController?.navigationBar.tintColor = savedBarTintColor
+        if let savedBarStyle { navigationController?.navigationBar.barStyle = savedBarStyle }
+        navigationController?.setNeedsStatusBarAppearanceUpdate()
+    }
+
+    /// Light over the cover when the bar shows white content, so the status-bar clock matches it. This
+    /// also covers a navigation controller that forwards the status-bar style to its top controller
+    /// (via `childForStatusBarStyle`), which ignores the bar's `barStyle`. Follows the system otherwise.
+    open override var preferredStatusBarStyle: UIStatusBarStyle {
+        prefersLightStatusBar ? .lightContent : super.preferredStatusBarStyle
+    }
+
+    /// A light/dark interface switch changes the bar's text color, and whether dark content is safe over
+    /// the cover, so re-apply both when it flips. If you override this, call `super` or the content
+    /// won't re-adapt.
+    open override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        guard traitCollection.hasDifferentColorAppearance(comparedTo: previous) else { return }
+        reapplyBarAppearance()
+        recomputeShadeIfNeeded()
     }
 
     /// Drives the bar fade and the cover's overscroll stretch. If you override this (or any of the
@@ -210,10 +337,17 @@ open class CoverImageTableViewController: UITableViewController {
         lastAppliedBarKey = key
 
         let overImage = barFadeProgress < 0
-        let coverForeground: UIColor = usesLightBarContentOverCover ? .white : .black
+        let overCover = overImage || barFadeProgress < 0.5
+        // Dark content when the app forces `.dark`, or when `.automatic` sampled the cover as light
+        // enough for dark content over a white veil. White content otherwise — the adaptive black
+        // scrim keeps it readable. `.light` always stays white.
+        let contentIsDark = barContentStyle == .dark || (barContentStyle == .automatic && shadeTextIsDark)
+        let coverForeground: UIColor = contentIsDark ? .black : .white
         // Keep the title and back button fully opaque; switch their color at the fade's midpoint
         // instead of fading the alpha, so they stay readable the whole way up.
-        let textColor: UIColor = (overImage || barFadeProgress < 0.5) ? coverForeground : .label
+        // Past the midpoint use this screen's own label color: left dynamic, iOS 26 can turn it white on
+        // a white bar, because it draws the bar in dark style for as long as a dark cover is behind it.
+        let textColor: UIColor = overCover ? coverForeground : .label.resolvedColor(with: traitCollection)
         let background: UIColor = overImage ? .clear : barBackgroundColor.withAlphaComponent(barFadeProgress)
 
         let appearance = UINavigationBarAppearance()
@@ -224,10 +358,24 @@ open class CoverImageTableViewController: UITableViewController {
         navigationItem.standardAppearance = appearance
         navigationItem.scrollEdgeAppearance = appearance
         navigationItem.compactAppearance = appearance
-        // The appearances above are this controller's own; the bar's tintColor is the shared object.
-        // Only touch it while we're the visible controller, so a late scroll after viewWillDisappear
-        // can't recolor the next screen's bar.
-        if isOnScreen { navigationController?.navigationBar.tintColor = textColor }
+        // The appearances above are this controller's own; the bar's tintColor and barStyle are the
+        // shared object. Only touch them while we're the visible controller, so a late scroll after
+        // viewWillDisappear can't recolor the next screen's bar.
+        guard isOnScreen else { return }
+        navigationController?.navigationBar.tintColor = textColor
+        // White content over the cover needs a light status bar so the clock matches it. Driving the
+        // shared bar's barStyle makes a stock UINavigationController report `.lightContent`; the same
+        // intent drives `preferredStatusBarStyle` so a navigation controller that forwards the style to
+        // its top controller (ignoring barStyle) gets a light clock too. Dark content needs the default
+        // style even when the app's own bar is `.black`; past the cover the app's style comes back.
+        let wantsLightStatusBar = overCover && !contentIsDark
+        let targetBarStyle: UIBarStyle =
+            overCover ? (contentIsDark ? .default : .black) : (savedBarStyle ?? .default)
+        let needsStatusBarUpdate =
+            navigationController?.navigationBar.barStyle != targetBarStyle || prefersLightStatusBar != wantsLightStatusBar
+        navigationController?.navigationBar.barStyle = targetBarStyle
+        prefersLightStatusBar = wantsLightStatusBar
+        if needsStatusBarUpdate { navigationController?.setNeedsStatusBarAppearanceUpdate() }
     }
 
     private nonisolated static func vignetted(_ image: UIImage) -> UIImage {

@@ -41,7 +41,7 @@ final class AlbumViewController: CoverImageTableViewController {
 
         // Optional. All three have sensible defaults:
         barBackgroundColor = .systemBackground        // color the bar fades to past the cover
-        usesLightBarContentOverCover = true           // white bar title/tint over the cover; false for light art
+        barContentStyle = .automatic                  // keep the bar readable over the cover; .light or .dark to force it
         expandedBarHeight = nil                       // resting space for the bar (nil = from the safe area)
     }
 
@@ -63,14 +63,17 @@ Your controller has to live in a `UINavigationController`, since that is the bar
 window.rootViewController = UINavigationController(rootViewController: AlbumViewController())
 ```
 
-If you override `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, or `scrollViewDidScroll`, call `super`, since the effects run inside them.
+If you override `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, `scrollViewDidScroll`, or `traitCollectionDidChange`, call `super`, since the effects run inside them.
 
 The fade targets the standard-height bar, so large titles (`prefersLargeTitles`) aren't supported.
 
+A screen you present over the cover with `.overFullScreen` keeps the cover's light status bar unless you set its `modalPresentationCapturesStatusBarAppearance = true`.
+
 ## Behavior
 
+- **The bar's title, buttons and clock stay readable over any cover,** dark on a light photo or light on a dark one. In dark mode they are light by default, over a shade when the photo needs it.
 - **Large covers never stall scrolling.**
-- **The cover's edges are gently darkened** with a vignette, so the bar's title and the first rows are easier to read over bright artwork.
+- **The cover's edges are gently darkened** with a vignette, so the first rows are easier to read over bright artwork.
 - **Rotation keeps the cover sharp**, re-rendering it for the new size (covered by a test). The same size-change path handles non-fullscreen scenes like split view and sheets, which the tests don't exercise.
 - **The navigation bar is left clean,** so the cover's color never bleeds into the next screen.
 
@@ -82,17 +85,17 @@ The fade targets the standard-height bar, so large titles (`prefersLargeTitles`)
 
 ## Architecture
 
-The library is one public class, a UIKit table view controller: it has no app, no storage and no networking. The class works at these moments:
+The library is one public table view controller, with a small `BarContentStyle` enum for the bar's content: it has no app, no storage and no networking. The class works at these moments:
 
 - **Setting a cover** keeps the new image, and installs it once the view is loaded.
   - e.g. `setCoverImage(_:)`.
-- **Appearing** saves the navigation bar's tint (the color of its buttons), then styles the bar if a cover is set.
+- **Appearing** saves the navigation bar's tint and style (the color of its buttons and the status-bar clock), then styles the bar if a cover is set.
   - e.g. `viewWillAppear`.
 - **Each layout** sizes and installs the cover, sets the list's top inset so the cover shows above the rows, and scrolls the list to its top the first time.
   - e.g. `viewDidLayoutSubviews`.
 - **Each scroll** fades the bar from clear to solid, and stretches the cover when the list is pulled past its top.
   - e.g. `scrollViewDidScroll`.
-- **Disappearing** restores the tint.
+- **Disappearing** restores the tint and style.
   - e.g. `viewWillDisappear`.
 
 Design choices:
@@ -103,7 +106,8 @@ Design choices:
 - **Latest render:** a render that finishes after a newer one has started is dropped.
   - e.g. a fast rotation, a replaced cover.
 - **Bar fade:** the bar's background fades in over a short scroll distance. The class sets it with a `UINavigationBarAppearance` on its own screen's navigation item, so no other screen's bar changes. The title and the bar's buttons stay opaque and switch color halfway through the fade.
-- **Shared bar:** the tint belongs to the bar that every screen shares, so the class leaves it alone when its screen is not visible.
+- **Readable bar:** `.automatic` samples the strip of cover behind the bar and picks dark content on a light photo, or white content over the least shade the photo needs. In dark mode it always picks white, because iOS 26 can keep the buttons white over a light photo.
+- **Shared bar:** the tint and style belong to the bar that every screen shares, so the class saves them on the way in, restores them on the way out, and leaves them alone when its screen is not visible.
   - e.g. a scroll that ends after the screen has left does not change the tint.
 - **App extensions:** the status-bar height comes from the view's window scene, not from `UIApplication.shared`, so the code compiles in an app extension.
 - **Concurrency (Swift 6):** the code passes Swift 6's strict concurrency checks.

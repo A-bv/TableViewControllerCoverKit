@@ -14,6 +14,32 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         return sut
     }
 
+    /// A controller on screen in a window, which the shade needs: without one the bar has no height, so
+    /// nothing is sampled. The caller keeps the window alive.
+    private func showInWindow(
+        _ sut: CoverImageTableViewController, cover: UIImage, style: UIUserInterfaceStyle = .light,
+        in nav: UINavigationController = UINavigationController()
+    ) -> UIWindow {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.overrideUserInterfaceStyle = style
+        renderingSynchronously(sut)
+        sut.setCoverImage(cover)
+        nav.viewControllers = [sut]
+        window.rootViewController = nav
+        window.isHidden = false
+        window.layoutIfNeeded()
+        return window
+    }
+
+    private func titleColor(_ sut: CoverImageTableViewController) -> UIColor? {
+        sut.navigationItem.standardAppearance?.titleTextAttributes[.foregroundColor] as? UIColor
+    }
+
+    private func scroll(_ sut: CoverImageTableViewController, to offset: CGFloat) {
+        sut.tableView.contentOffset = CGPoint(x: 0, y: offset)
+        sut.scrollViewDidScroll(sut.tableView)
+    }
+
     private func makeImage(_ side: CGFloat = 1200) -> UIImage {
         solidImage(.systemPurple, side: side)
     }
@@ -64,20 +90,31 @@ final class CoverImageTableViewControllerTests: XCTestCase {
             "replacing the cover should leave the newest (light) image on screen, not the first (dark) one")
     }
 
-    func testBarContentColorOverCover_followsTheLightDarkToggle() {
-        let sut = makeSUT()
-        sut.setCoverImage(makeImage())
+    func testTitleColor_followsTheSampledCoverUnlessAStyleIsForced() {
+        for (cover, automatic, forced, forcedColor) in [
+            (UIColor.white, UIColor.black, BarContentStyle.light, UIColor.white),
+            (.black, .white, .dark, .black),
+        ] {
+            let sut = CoverImageTableViewController()
+            let window = showInWindow(sut, cover: solidImage(cover))
+            XCTAssertEqual(titleColor(sut), automatic)
 
-        func titleColorOverCover() -> UIColor? {
-            sut.tableView.contentOffset = CGPoint(x: 0, y: -400)
-            sut.scrollViewDidScroll(sut.tableView)
-            return sut.navigationItem.standardAppearance?.titleTextAttributes[.foregroundColor] as? UIColor
+            sut.barContentStyle = forced
+            XCTAssertEqual(titleColor(sut), forcedColor)
+            window.isHidden = true
         }
+    }
 
-        // Light (white) content over the cover by default; dark (black) when told the cover is light.
-        XCTAssertEqual(titleColorOverCover(), .white)
-        sut.usesLightBarContentOverCover = false
-        XCTAssertEqual(titleColorOverCover(), .black)
+    /// Past the fade's midpoint the title uses the screen's own label color as a fixed color, since
+    /// iOS 26 can resolve a dynamic one for the dark cover behind the bar.
+    func testTitleColor_isTheScreensOwnLabelColorPastTheMidpoint() {
+        let sut = CoverImageTableViewController()
+        let window = showInWindow(sut, cover: solidImage(.black))
+        scroll(sut, to: 600)
+
+        let inDarkBar = titleColor(sut)?.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+        XCTAssertEqual(inDarkBar, UIColor.label.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)))
+        window.isHidden = true
     }
 
     func testBarForeground_reappliesWhenToggledWhileResting() {
@@ -87,10 +124,10 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         sut.tableView.contentOffset = CGPoint(x: 0, y: -400)
         sut.scrollViewDidScroll(sut.tableView)  // settle over the cover; no scroll happens after the toggle
 
-        sut.usesLightBarContentOverCover = false
+        sut.barContentStyle = .dark
         XCTAssertEqual(
             sut.navigationItem.standardAppearance?.titleTextAttributes[.foregroundColor] as? UIColor, .black,
-            "toggling the flag while resting should re-apply the bar foreground at once, without a scroll")
+            "changing the style while resting should re-apply the bar foreground at once, without a scroll")
     }
 
     func testBarTint_isRestoredWhenConfiguredInViewDidLoad() {
@@ -99,7 +136,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
             override func viewDidLoad() {
                 super.viewDidLoad()
                 if let cover { setCoverImage(cover) }  // the README sets a cover here...
-                usesLightBarContentOverCover = true    // ...and a bar flag here
+                barContentStyle = .light               // ...and a bar style here
             }
         }
         let nav = UINavigationController()
@@ -124,7 +161,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         sut.viewWillDisappear(false)  // ...then covered by a pushed screen
 
         nav.navigationBar.tintColor = .systemRed  // the bar now belongs to the screen on top
-        sut.usesLightBarContentOverCover = false  // a cover setting changes while off screen
+        sut.barContentStyle = .dark               // a cover setting changes while off screen
 
         XCTAssertEqual(
             nav.navigationBar.tintColor, .systemRed,
@@ -360,6 +397,12 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertFalse(sut.isViewLoaded, "setCoverImage must not force the view to load")
     }
 
+    func testBarContentStyle_doesNotForceTheViewToLoadEarly() {
+        let sut = CoverImageTableViewController()
+        sut.barContentStyle = .dark  // set before the view is ever accessed (e.g. right after init)
+        XCTAssertFalse(sut.isViewLoaded, "setting barContentStyle must not force the view to load")
+    }
+
     func testSetCoverImage_installsOnceTheViewLoads() {
         let sut = CoverImageTableViewController()
         sut.setCoverImage(makeImage())  // set before load: deferred, not dropped
@@ -463,6 +506,191 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         // leaves corner == center and must not pass.
         XCTAssertLessThan(
             corner, center - 5, "vignette should darken the corner (corner \(corner) vs center \(center))")
+    }
+
+    // MARK: - Automatic shade
+
+    /// The core decision: a light cover takes dark content, but only in light interface mode — in
+    /// dark mode the glass buttons and clock would wash out, so the same cover takes white content.
+    /// A dark cover always takes white content and needs no scrim.
+    func testChoose_darkContentOnlyForLightCoversInLightMode() {
+        let light = Array(repeating: [CGFloat(0.95), 0.95, 0.95], count: 20)
+        let dark = Array(repeating: [CGFloat(0.03), 0.03, 0.03], count: 20)
+
+        XCTAssertTrue(
+            CoverBarShade.choose(cells: light, allowsDarkContent: true).textIsDark,
+            "a light cover takes dark content in light mode")
+        XCTAssertFalse(
+            CoverBarShade.choose(cells: light, allowsDarkContent: false).textIsDark,
+            "the same light cover takes white content in dark mode, where dark content washes out")
+        let darkShade = CoverBarShade.choose(cells: dark, allowsDarkContent: true)
+        XCTAssertFalse(darkShade.textIsDark, "a dark cover takes white content")
+        XCTAssertEqual(darkShade.opacity, 0, "a dark cover needs no scrim under white content")
+    }
+
+    /// Whichever content `choose` picks, it must clear WCAG AA (4.5:1) over the cover under the
+    /// overlay it returns — the whole point of the decision — across a range of cover colors.
+    func testChoose_keepsChosenContentAboveAA() {
+        let size = CGSize(width: 390, height: 300)
+        let bar: CGFloat = 60
+        for color in [UIColor.white, .lightGray, .gray, .darkGray, .black, .systemYellow, .systemTeal, .systemBlue] {
+            let image = solidImage(color)
+            let cells = CoverBarShade.barCells(of: image, coverSize: size, barHeight: bar)
+            for allowsDarkContent in [true, false] {  // light mode, then dark mode
+                let shade = CoverBarShade.choose(
+                    for: image, coverSize: size, barHeight: bar, allowsDarkContent: allowsDarkContent)
+                let tone: CGFloat = shade.textIsDark ? 1 : 0  // white veil for dark content, else black scrim
+                let worst = cells.map { cell -> CGFloat in
+                    let bg = CoverBarShade.luminance(cell.map { $0 * (1 - shade.opacity) + tone * shade.opacity })
+                    return shade.textIsDark
+                        ? CoverBarShade.blackContrast(over: bg) : CoverBarShade.whiteContrast(over: bg)
+                }.min() ?? 0
+                XCTAssertGreaterThanOrEqual(worst, 4.5, "\(color): the chosen content should clear 4.5:1")
+            }
+        }
+    }
+
+    /// `.automatic` installs a visible overlay behind the bar for a cover that needs one; a manual
+    /// style clears it.
+    func testAutomaticShade_installsAnOverlayThatAManualStyleClears() throws {
+        let sut = CoverImageTableViewController()
+        let window = showInWindow(sut, cover: solidImage(.gray))  // a mid cover: shaded under white content
+        defer { window.isHidden = true }
+
+        let scrim = try XCTUnwrap(sut.tableView.backgroundView?.subviews.dropFirst().first?.layer as? CAGradientLayer)
+        let topAlpha = (scrim.colors as? [CGColor])?.first?.alpha ?? 0
+        XCTAssertGreaterThan(topAlpha, 0, "a mid cover under .automatic should install a visible overlay")
+
+        sut.barContentStyle = .dark  // forcing a style turns the automatic overlay off
+        XCTAssertEqual(
+            (scrim.colors as? [CGColor])?.first?.alpha ?? 1, 0, accuracy: 0.001,
+            "a manual style should clear the overlay")
+    }
+
+    /// A dark cover with a single bright spot behind the bar (a lamp, the moon) must keep white content.
+    /// Its brightest cell alone sets a heavy scrim, but the strip is dark on average, so flipping to
+    /// black text on a white veil would turn the night scene milky — the mean-luminance gate prevents it.
+    func testChoose_darkCoverWithOneBrightSpotKeepsWhiteContent() {
+        var cells = Array(repeating: [CGFloat(0.05), 0.05, 0.05], count: 400)
+        cells[0] = [0.9, 0.9, 0.9]  // one bright spot among a near-black strip
+
+        XCTAssertFalse(
+            CoverBarShade.choose(cells: cells, allowsDarkContent: true).textIsDark,
+            "a dark cover with one bright spot keeps white content, not black text on a veil")
+    }
+
+    /// Over a dark cover the bar shows white content, so the status-bar clock must be light. This has
+    /// to hold for a stock navigation controller (which reads the bar's barStyle) and for one that
+    /// forwards the status-bar style to its top controller (which ignores barStyle). A light cover
+    /// takes dark content, so the clock follows the system instead.
+    func testStatusBar_isLightOverADarkCoverForStockAndForwardingNavControllers() {
+        final class ForwardingNav: UINavigationController {
+            override var childForStatusBarStyle: UIViewController? { topViewController }
+        }
+        // Stock navigation controller: barStyle drives the clock, and preferredStatusBarStyle agrees.
+        let stock = CoverImageTableViewController()
+        let stockNav = UINavigationController()
+        let stockWindow = showInWindow(stock, cover: solidImage(.black), in: stockNav)
+        XCTAssertEqual(stockNav.navigationBar.barStyle, .black)
+        XCTAssertEqual(stock.preferredStatusBarStyle, .lightContent)
+        stockWindow.isHidden = true
+
+        // Forwarding navigation controller: it reads the controller's preferredStatusBarStyle.
+        let forwarding = ForwardingNav()
+        let forwardingWindow = showInWindow(
+            CoverImageTableViewController(), cover: solidImage(.black), in: forwarding)
+        XCTAssertEqual(
+            forwarding.childForStatusBarStyle?.preferredStatusBarStyle, .lightContent,
+            "a forwarding navigation controller must see a light status bar over a dark cover")
+        forwardingWindow.isHidden = true
+
+        // A light cover takes dark content, so the clock is not forced light.
+        let light = CoverImageTableViewController()
+        let lightNav = UINavigationController()
+        let lightWindow = showInWindow(light, cover: solidImage(.white), in: lightNav)
+        XCTAssertEqual(light.preferredStatusBarStyle, .default)
+        XCTAssertNotEqual(lightNav.navigationBar.barStyle, .black)
+        lightWindow.isHidden = true
+    }
+
+    /// A mostly black strip with a bright patch must keep white content too, not black text on a haze.
+    func testChoose_mostlyDarkCoverKeepsWhiteContent() {
+        let black = Array(repeating: [CGFloat(0), 0, 0], count: 78)
+        let white = Array(repeating: [CGFloat(1), 1, 1], count: 22)
+
+        XCTAssertFalse(CoverBarShade.choose(cells: black + white, allowsDarkContent: true).textIsDark)
+    }
+
+    func testBarStyle_isRestoredOnDisappearAndLeftAloneByALateScroll() {
+        let sut = CoverImageTableViewController()
+        let nav = UINavigationController(rootViewController: sut)
+        sut.view.layoutIfNeeded()
+        sut.setCoverImage(solidImage(.black))
+        sut.viewWillAppear(false)
+        XCTAssertEqual(nav.navigationBar.barStyle, .black)
+
+        sut.viewWillDisappear(false)
+        XCTAssertEqual(nav.navigationBar.barStyle, .default)
+
+        sut.tableView.contentOffset = CGPoint(x: 0, y: -400)  // the list settles after the screen has left
+        sut.scrollViewDidScroll(sut.tableView)
+        XCTAssertEqual(nav.navigationBar.barStyle, .default)
+    }
+
+    /// Switching the system to dark mode while the screen is open turns a light cover's content white.
+    func testTitleColor_adaptsWhenTheInterfaceStyleChangesOnScreen() {
+        let sut = CoverImageTableViewController()
+        let window = showInWindow(sut, cover: solidImage(.white))
+        XCTAssertEqual(titleColor(sut), .black)
+
+        window.overrideUserInterfaceStyle = .dark
+        window.layoutIfNeeded()
+        XCTAssertEqual(titleColor(sut), .white)
+        window.isHidden = true
+    }
+
+    /// An app whose own bar is `.black` has a light clock. Over a light cover the title turns dark, so
+    /// the clock must too; past the cover the app's style comes back.
+    func testStatusBar_isDarkOverALightCoverWhenTheAppsBarIsBlack() {
+        let sut = CoverImageTableViewController()
+        let nav = UINavigationController()
+        nav.navigationBar.barStyle = .black
+        let window = showInWindow(sut, cover: solidImage(.white), in: nav)
+        XCTAssertEqual(nav.navigationBar.barStyle, .default)
+
+        scroll(sut, to: 600)  // past the cover
+        XCTAssertEqual(nav.navigationBar.barStyle, .black)
+        window.isHidden = true
+    }
+
+    /// `expandedBarHeight` only moves the list, so the shade must follow the real bar: a cover that is
+    /// dark behind the bar and white below it needs no shade, however tall the reserved space is.
+    func testAutomaticShade_followsTheRealBarNotTheExpandedHeight() throws {
+        let sut = CoverImageTableViewController()
+        sut.expandedBarHeight = 300
+        let size = CGSize(width: 390, height: 444)  // the cover's own size, so nothing is cropped
+        let cover = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: size.width, height: 150))
+        }
+        let window = showInWindow(sut, cover: cover)
+        defer { window.isHidden = true }
+
+        let scrim = try XCTUnwrap(sut.tableView.backgroundView?.subviews.dropFirst().first?.layer as? CAGradientLayer)
+        XCTAssertEqual((scrim.colors as? [CGColor])?.first?.alpha ?? 1, 0, accuracy: 0.001)
+    }
+
+    /// A transparent cover shows the table's background, so that is what the content must be read over.
+    func testAutomaticShade_readsATransparentCoverOverTheTablesBackground() {
+        for (background, content) in [(UIColor.black, UIColor.white), (.white, .black)] {
+            let sut = CoverImageTableViewController()
+            sut.tableView.backgroundColor = background
+            let window = showInWindow(sut, cover: solidImage(.clear))
+            XCTAssertEqual(titleColor(sut), content)
+            window.isHidden = true
+        }
     }
 
     /// Average brightness (0–255) of a single pixel of `image`, sampled at fractional coordinates.

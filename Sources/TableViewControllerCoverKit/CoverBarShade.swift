@@ -1,0 +1,197 @@
+import UIKit
+
+/// How the navigation bar's title, buttons and the status-bar clock are kept readable over the cover.
+public enum BarContentStyle: Sendable {
+
+    /// Sample the cover behind the bar and pick the content that reads best: dark title, buttons and
+    /// clock over a faint veil on a light cover, or white content over the shade a dark or busy cover
+    /// needs. In dark mode it always uses white content, shading a light cover. The default.
+    case automatic
+
+    /// Always use light (white) bar content, with no sampled overlay. Suits a known-dark cover.
+    case light
+
+    /// Always use dark (black) title and buttons, with no sampled overlay. Suits a known-light cover.
+    /// The status-bar clock follows the system, so in dark interface mode it stays light.
+    case dark
+}
+
+/// Pure contrast math: whether the bar content should be light or dark over the cover, and the
+/// shade it needs to stay readable. Sampling and the WCAG luminance are deliberately free of
+/// controller state so they can be unit-tested, and `nonisolated` so the controller can run them off
+/// the main thread.
+enum CoverBarShade {
+
+    /// WCAG AA wants 4.5:1 for text and 3:1 for icons. The content decision (dark vs white) uses this.
+    static let targetTextContrast: CGFloat = 4.7
+
+    /// The black scrim for white content aims higher than `targetTextContrast`: a white title measured
+    /// over the rendered scrim on device runs a little under the sampled math (the status bar's own
+    /// blending, blur and compression), so the scrim is cut to clear 4.5 with margin where it counts.
+    static let scrimTargetContrast: CGFloat = 6.0
+
+    /// The white veil for dark content aims higher too: the vignette darkens the cover's edges *after*
+    /// sampling, dropping black text toward 4.15:1, so the veil is cut to leave margin for that.
+    static let veilTargetContrast: CGFloat = 5.2
+
+    /// Dark content needs the cover to be light on average, not just to have a bright spot. A night
+    /// scene with a lone lamp, or a mostly black photo with a bright patch, has a high brightest-cell
+    /// scrim but a low mean, so it keeps white content instead of flipping to black text on a milky
+    /// veil. Measured in WCAG luminance.
+    static let darkContentMinMeanLuminance: CGFloat = 0.4
+
+    /// How light a cover must be — measured as the black scrim white text would otherwise need —
+    /// before dark content on a light veil beats white content on a dark scrim. Past this, shading a
+    /// bright photo dark enough for white text turns the top into a heavy band; dark content keeps
+    /// the photo bright instead. Matches the dark-content threshold validated against real covers.
+    static let darkContentThreshold: CGFloat = 0.35
+
+    /// The chosen bar content and the overlay that keeps it readable.
+    struct Shade: Equatable {
+        /// `true` to draw black title, buttons and clock over a white veil (a light cover);
+        /// `false` to draw white content over a black scrim (a dark or busy cover).
+        var textIsDark: Bool
+        /// Opacity (0...1) of that overlay — the white veil when `textIsDark`, else the black scrim.
+        var opacity: CGFloat
+    }
+
+    /// Decides light-or-dark content for the cover behind the bar and the overlay opacity it needs.
+    /// A plain light photo gets dark content on a faint veil (no heavy band); a dark or busy photo
+    /// gets white content on the black scrim that photo needs.
+    ///
+    /// `allowsDarkContent` gates the dark path. On iOS 26 the system picks the color of the bar's
+    /// glass buttons and clock itself, from the photo and the list's interface style: in dark mode they
+    /// can stay white over a light cover. Overriding the bar's style doesn't change that; only turning
+    /// the whole list light does. So the controller passes `true` only in light interface mode — where
+    /// dark content is reliable — and takes white content on the scrim in dark mode.
+    nonisolated static func choose(
+        for image: UIImage, coverSize: CGSize, barHeight: CGFloat, allowsDarkContent: Bool, background: UIColor? = nil
+    ) -> Shade {
+        choose(
+            cells: barCells(of: image, coverSize: coverSize, barHeight: barHeight, background: background),
+            allowsDarkContent: allowsDarkContent)
+    }
+
+    /// The decision on already-sampled cells, split out so it can be unit-tested without rendering.
+    nonisolated static func choose(cells: [[CGFloat]], allowsDarkContent: Bool) -> Shade {
+        guard !cells.isEmpty else { return Shade(textIsDark: false, opacity: 0) }
+        // Prefer dark content only when it's reliable, the cover is light on average (not a dark photo
+        // with a lone bright spot — the brightest cell alone must not flip a night scene to black text
+        // on a haze), the photo is light enough that white text would need a heavy scrim, and the veil
+        // dark text needs is genuinely lighter than that scrim.
+        let decisionScrim = overlay(cells, toward: 0) { whiteContrast(over: $0) >= targetTextContrast }
+        if allowsDarkContent, meanLuminance(cells) >= darkContentMinMeanLuminance, decisionScrim > darkContentThreshold {
+            let whiteVeil = overlay(cells, toward: 1) { blackContrast(over: $0) >= veilTargetContrast }
+            if whiteVeil < decisionScrim { return Shade(textIsDark: true, opacity: whiteVeil) }
+        }
+        // White content: cut the scrim to the higher render target so it holds up on device.
+        return Shade(textIsDark: false, opacity: overlay(cells, toward: 0) { whiteContrast(over: $0) >= scrimTargetContrast })
+    }
+
+    /// Mean WCAG luminance of the sampled strip, used to keep dark content off a dark cover that only
+    /// has a bright spot behind the bar.
+    nonisolated static func meanLuminance(_ cells: [[CGFloat]]) -> CGFloat {
+        guard !cells.isEmpty else { return 0 }
+        return cells.reduce(CGFloat(0)) { $0 + luminance($1) } / CGFloat(cells.count)
+    }
+
+    /// Smallest overlay opacity (0...1) at which every cell, mixed `toward` the overlay color
+    /// (0 = black scrim, 1 = white veil), passes `clears` on its resulting luminance. The brightest
+    /// cell governs a black scrim and the darkest governs a white veil, so `allSatisfy` picks the
+    /// worst case either way — a lone specular (or shadow) pixel still counts, which is why the
+    /// sampling uses 1 pt cells.
+    nonisolated static func overlay(_ cells: [[CGFloat]], toward tone: CGFloat, clears: (CGFloat) -> Bool) -> CGFloat {
+        // One pass over the strip. More opacity only ever helps a cell (darker for a black scrim,
+        // lighter for a white veil), so a shared step is raised until each cell clears; the final step
+        // is the worst cell's.
+        var step = 0
+        for cell in cells {
+            while step < 100, !clears(luminance(cell.map { $0 * (1 - CGFloat(step) / 100) + tone * CGFloat(step) / 100 })) {
+                step += 1
+            }
+        }
+        return CGFloat(step) / 100
+    }
+
+    /// Contrast of white (relative luminance 1) over a background of the given relative luminance.
+    nonisolated static func whiteContrast(over background: CGFloat) -> CGFloat {
+        1.05 / (background + 0.05)
+    }
+
+    /// Contrast of black (relative luminance 0) over a background of the given relative luminance.
+    nonisolated static func blackContrast(over background: CGFloat) -> CGFloat {
+        (background + 0.05) / 0.05
+    }
+
+    /// WCAG relative luminance of an sRGB color given as `[r, g, b]` in 0...1.
+    nonisolated static func luminance(_ c: [CGFloat]) -> CGFloat {
+        let l = c.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+    }
+
+    /// Draws the strip of the cover behind the bar into a small bitmap (1 pt cells) and returns its
+    /// pixels as `[r, g, b]` in 0...1. Mirrors how the cover is shown: scaled to fill `coverSize`,
+    /// centered — so the sampled brightness is what the eye sees behind the bar.
+    nonisolated static func barCells(of image: UIImage, coverSize: CGSize, barHeight: CGFloat, background: UIColor? = nil) -> [[CGFloat]] {
+        let w = Int(coverSize.width), h = Int(barHeight)
+        guard w > 0, h > 0, image.size.width > 0, image.size.height > 0 else { return [] }
+        let scale = max(coverSize.width / image.size.width, coverSize.height / image.size.height)
+        let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let strip = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format).image { ctx in
+            // A cover with transparency shows the view's background through it; fill with that first so
+            // a transparent area samples as what the eye sees, not as black.
+            if let background {
+                background.setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            image.draw(in: CGRect(
+                x: (coverSize.width - drawn.width) / 2, y: (coverSize.height - drawn.height) / 2,
+                width: drawn.width, height: drawn.height))
+        }
+        guard let cg = strip.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(
+            data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return [] }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return (0 ..< w * h).map { i in (0 ..< 3).map { CGFloat(data[i * 4 + $0]) / 255 } }
+    }
+}
+
+/// A gradient that darkens the cover behind the bar: solid over the bar area, easing (smoothstep) to
+/// clear below it, so the shade never ends in a hard line. `isUserInteractionEnabled` is off so it
+/// never steals touches from the list.
+final class CoverScrimView: UIView {
+
+    /// Points of easing below the bar area, over which the scrim fades out.
+    static let fadeHeight: CGFloat = 150
+
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+    private var gradient: CAGradientLayer { layer as! CAGradientLayer }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        gradient.startPoint = CGPoint(x: 0.5, y: 0)
+        gradient.endPoint = CGPoint(x: 0.5, y: 1)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Shows `color` at `opacity` over the top `barHeight` of the view, easing to clear across the
+    /// rest. A black scrim darkens a bright cover for white content; a white veil lifts a light cover
+    /// just enough for dark content. `opacity` 0 makes it fully clear.
+    func apply(color: UIColor, opacity: CGFloat, barHeight: CGFloat) {
+        let height = max(bounds.height, 1)
+        let start = min(max(barHeight / height, 0), 1)
+        let steps = stride(from: 0.0, through: 1.0, by: 0.1).map { CGFloat($0) }
+        // Solid from the top down to `start`, then a smoothstep fade to clear at the bottom.
+        let falloff = steps.map { t in 1 - t * t * (3 - 2 * t) }
+        gradient.colors = ([falloff[0]] + falloff).map { color.withAlphaComponent(opacity * $0).cgColor }
+        gradient.locations = ([0] + steps.map { start + (1 - start) * $0 }).map { NSNumber(value: Double($0)) }
+    }
+}
