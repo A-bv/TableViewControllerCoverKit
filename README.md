@@ -76,11 +76,11 @@ The fade targets the standard-height bar, so large titles (`prefersLargeTitles`)
 
 ## Accessibility
 
-**Grade: 1/3.** Some checks done, no full WCAG 2.1 AA review.
+**Grade: 2/3.** Every WCAG 2.1 AA criterion reviewed on December 27, 2026, two still open.
 
-- **Works:** VoiceOver skips the decorative cover, and the cover does not stretch with Reduce Motion.
+- **Works:** larger text, landscape, moving through the rows with a keyboard, and Reduce Motion. VoiceOver skips the decorative cover.
+- **To fix:** the bar's title is hard to read halfway through its fade, and so is a row highlighted by the keyboard over a dark cover. A keyboard may not reach the back button.
 - **Up to your app:** the contrast of the title over your image, e.g. `usesLightBarContentOverCover = false` for light art.
-- **Not checked:** large text and keyboard use.
 
 ## Architecture
 
