@@ -12,8 +12,8 @@ public enum BarContentStyle: Sendable {
     /// Always use light (white) bar content, with no sampled overlay. Suits a known-dark cover.
     case light
 
-    /// Always use dark (black) title and buttons, with no sampled overlay. Suits a known-light cover.
-    /// The status-bar clock follows the system, so in dark interface mode it stays light.
+    /// Always use a dark (black) title, with no sampled overlay. Suits a known-light cover. Avoid it in
+    /// dark interface mode, where iOS can keep the buttons and the clock light.
     case dark
 }
 
