@@ -550,7 +550,8 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
     /// A title can arrive once the screen is open, then buttons can push it aside; the glow must follow.
     func testGlow_followsTheTitleWhereTheBarReallyPutsIt() throws {
-        guard #available(iOS 26, *) else { throw XCTSkip("the glow needs iOS 26") }
+        try XCTSkipUnless(
+            CoverImageTableViewController.buttonsHaveTheirOwnBackground, "the older bar design gets no glow")
         let sut = CoverImageTableViewController()
         // Mid gray, just dark enough for every text to need a glow.
         let window = showInWindow(sut, cover: solidImage(UIColor(white: 0.42, alpha: 1)))

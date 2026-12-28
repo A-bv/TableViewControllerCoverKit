@@ -223,7 +223,7 @@ open class CoverImageTableViewController: UITableViewController {
 
     /// Whether the bar's buttons are iOS 26 glass, readable over any cover without help from a shade. An
     /// app can keep the older design, by building with an older Xcode or by asking for it.
-    private static let buttonsHaveTheirOwnBackground: Bool = {
+    static let buttonsHaveTheirOwnBackground: Bool = {
         #if compiler(>=6.2)
             guard #available(iOS 26, *) else { return false }
             return Bundle.main.object(forInfoDictionaryKey: "UIDesignRequiresCompatibility") as? Bool != true
