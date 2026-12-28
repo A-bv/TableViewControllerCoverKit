@@ -317,8 +317,9 @@ open class CoverImageTableViewController: UITableViewController {
     /// solid: iOS then hides the bar and picks the clock color without looking at the cover.
     private func updateBar() {
         guard sourceImage != nil else { return }  // no cover yet: nothing for the rows to pass
-        let barHeight = navigationController?.navigationBar.frame.height ?? 0
-        let rowsReachTheBar = tableView.contentOffset.y + barHeight + statusBarHeight >= 0
+        // The safe area ends where the bar really ends, whatever the phone, in a sheet, or with the
+        // status bar hidden; adding the bar and status bar heights misses the gap some phones leave.
+        let rowsReachTheBar = tableView.contentOffset.y + view.safeAreaInsets.top >= 0
         let isSearching = navigationItem.searchController?.isActive == true
         let shouldBeSolid = rowsReachTheBar || isSearching
         guard shouldBeSolid != isBarSolid else { return }

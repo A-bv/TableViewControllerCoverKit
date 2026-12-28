@@ -332,13 +332,15 @@ final class CoverImageTableViewControllerTests: XCTestCase {
     /// solid, and turn solid exactly when the rows reach it.
     func testBar_isOnlyEverClearOrSolidAndTurnsSolidWhenTheRowsReachIt() throws {
         let sut = CoverImageTableViewController()
+        sut.additionalSafeAreaInsets.top = 7  // a gap above the bar, as on phones with a Dynamic Island
         let window = showInWindow(sut, cover: solidImage(.black))
         defer { window.isHidden = true }
         let backdrop = try XCTUnwrap(sut.tableView.backgroundView?.subviews.last)
-        let statusBar = window.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
-        let barBottom = try XCTUnwrap(sut.navigationController).navigationBar.frame.height + statusBar
+        let bar = try XCTUnwrap(sut.navigationController).navigationBar
+        let barBottom = sut.view.safeAreaInsets.top
+        XCTAssertEqual(barBottom, bar.frame.maxY + 7, accuracy: 0.5)
 
-        let up = Array(stride(from: -barBottom - 60, through: -barBottom + 60, by: 5))
+        let up = Array(stride(from: -barBottom - 60, through: -barBottom + 60, by: 2))
         for offset in up + up.reversed() {
             scroll(sut, to: offset)
             let isSolid = offset >= -barBottom
