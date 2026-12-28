@@ -53,7 +53,7 @@ open class CoverImageTableViewController: UITableViewController {
 
     private var sourceImage: UIImage?
     private var installedCoverSize: CGSize = .zero
-    private var renderGeneration = 0
+    private let coverRender = LatestResult()
     private var hasPositionedContent = false
     private var maxSafeAreaTopSeen: CGFloat = 0
     private var savedBarTintColor: UIColor?
@@ -61,8 +61,7 @@ open class CoverImageTableViewController: UITableViewController {
     private var isOnScreen = false
 
     // The automatic-shade state. `sampledBarKey` records what the current scrim was computed for, so
-    // the sampling only re-runs when one of those values actually changes;
-    // `shadeGeneration` drops a late off-main sampling that a newer one has superseded.
+    // the sampling only re-runs when one of those values actually changes.
     private struct ShadeKey: Equatable {
         var size: CGSize
         var barHeight: CGFloat
@@ -70,7 +69,7 @@ open class CoverImageTableViewController: UITableViewController {
         var backdrop: UIColor
     }
     private var sampledBarKey: ShadeKey?
-    private var shadeGeneration = 0
+    private let shadeSampling = LatestResult()
     private var scrimOpacity: CGFloat = 0
     // Whether the sampled cover is light enough for dark bar content over a white veil (set by the
     // automatic shade). White content over a black scrim otherwise.
@@ -139,26 +138,18 @@ open class CoverImageTableViewController: UITableViewController {
         renderCover(sourceImage, at: size)
     }
 
-    /// Renders the cover synchronously instead of off the main thread. Off by default; tests flip it
-    /// on so assertions don't race a wall-clock timeout (which is flaky on slow/contended CI runners).
-    var rendersCoverSynchronously = false
+    /// Where the cover render and the bar sampling run. Tests replace it to run them inline, or to
+    /// finish them in an order they choose.
+    final var runner: LatestResult.Runner = LatestResult.offMain
 
     /// Resizing plus the Core Image vignette are the expensive part, so they run off the main
-    /// thread. Each render bumps a generation counter; the apply drops any render that a newer one
-    /// has superseded, so a fast rotation or a replaced cover (even at the same size) can't leave a
-    /// stale image on screen when its late render finishes after the current one.
+    /// thread. Only the newest render is applied, so a fast rotation or a replaced cover (even at the
+    /// same size) can't leave a stale image on screen.
     private func renderCover(_ image: UIImage, at size: CGSize) {
-        renderGeneration += 1
-        let generation = renderGeneration
-        let render: @Sendable () -> UIImage = { Self.vignetted(Self.resizedToDisplay(image, to: size)) }
-        let apply: @MainActor (UIImage) -> Void = { [weak self] rendered in
-            guard let self, self.renderGeneration == generation else { return }
-            self.coverImageView.image = rendered
-        }
-        guard !rendersCoverSynchronously else { return apply(render()) }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let rendered = render()
-            Task { @MainActor in apply(rendered) }
+        coverRender.run(on: runner) {
+            Self.vignetted(Self.resizedToDisplay(image, to: size))
+        } apply: { [weak self] rendered in
+            self?.coverImageView.image = rendered
         }
     }
 
@@ -185,23 +176,13 @@ open class CoverImageTableViewController: UITableViewController {
             size: installedCoverSize, barHeight: barHeight, allowsDarkContent: allowsDarkContent, backdrop: backdrop)
         guard key != sampledBarKey else { return }
         sampledBarKey = key
-        shadeGeneration += 1
-        let generation = shadeGeneration
         let coverSize = coverDisplaySize
-        let compute: @Sendable () -> CoverBarShade.Shade = {
+        shadeSampling.run(on: runner) {
             CoverBarShade.choose(
                 for: sourceImage, coverSize: coverSize, barHeight: barHeight,
                 allowsDarkContent: allowsDarkContent, background: backdrop)
-        }
-        // Drop a late sampling that a newer cover or size has superseded, the same way the render does.
-        let apply: @MainActor (CoverBarShade.Shade) -> Void = { [weak self] shade in
-            guard let self, self.shadeGeneration == generation else { return }
-            self.applyShade(shade)
-        }
-        guard !rendersCoverSynchronously else { return apply(compute()) }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let shade = compute()
-            Task { @MainActor in apply(shade) }
+        } apply: { [weak self] shade in
+            self?.applyShade(shade)
         }
     }
 

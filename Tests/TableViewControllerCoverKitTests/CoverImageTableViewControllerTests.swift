@@ -5,6 +5,25 @@ import XCTest
 @MainActor
 final class CoverImageTableViewControllerTests: XCTestCase {
 
+    /// Holds jobs instead of running them, so a test chooses the order in which they finish.
+    @MainActor
+    private final class HeldJobs {
+        private var jobs: [LatestResult.Job] = []
+        var applied: [String] = []
+
+        var runner: LatestResult.Runner {
+            { job in self.jobs.append(job) }
+        }
+
+        func finish(_ index: Int) { jobs[index]()() }
+
+        func finishNewestFirst() {
+            let held = jobs
+            jobs = []
+            for job in held.reversed() { job()() }
+        }
+    }
+
     /// A controller with a real, laid-out view so the cover (which now sizes off the view's
     /// own bounds) has something to render into.
     private func makeSUT(width: CGFloat = 390, height: CGFloat = 844) -> CoverImageTableViewController {
@@ -55,7 +74,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
     /// calls this to render inline instead, so the assertion can't race a wall-clock timeout
     /// (flaky on slow or contended CI runners).
     private func renderingSynchronously(_ sut: CoverImageTableViewController) {
-        sut.rendersCoverSynchronously = true
+        sut.runner = { job in job()() }
     }
 
     func testSetCoverImage_installsTheBackgroundAndPushesContentDown() {
@@ -75,9 +94,8 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertLessThan(cover?.image?.size.width ?? .infinity, 1200)
     }
 
-    /// A second setCoverImage must install the new image (the replace contract). This renders
-    /// synchronously, so it does not exercise the async out-of-order race the generation counter
-    /// guards — that ordering is covered by the counter's logic, not a timing-dependent test.
+    /// A second setCoverImage must install the new image (the replace contract). Here each
+    /// render finishes before the next one starts; covers finishing out of order have their own tests.
     func testSetCoverImage_replacingTheCoverInstallsTheNewImage() throws {
         let sut = makeSUT()
         renderingSynchronously(sut)
@@ -88,6 +106,63 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertGreaterThan(
             pixelBrightness(cover, atX: 0.5, y: 0.5), 128,
             "replacing the cover should leave the newest (light) image on screen, not the first (dark) one")
+    }
+
+    func testLatestResult_dropsAnOlderJobWhetherItFinishesLastOrFirst() {
+        for order in [[1, 0], [0, 1]] {
+            let jobs = HeldJobs()
+            let latest = LatestResult()
+            latest.run(on: jobs.runner) { "old" } apply: { jobs.applied.append($0) }
+            latest.run(on: jobs.runner) { "new" } apply: { jobs.applied.append($0) }
+
+            order.forEach(jobs.finish)
+            XCTAssertEqual(jobs.applied, ["new"], "finishing order \(order)")
+        }
+    }
+
+    /// The picture and the title color must both follow the newest cover when the older one's work
+    /// finishes last.
+    func testSetCoverImage_anOlderCoverFinishingLastIsDropped() throws {
+        for (older, newer, title, isLight) in [
+            (UIColor.black, UIColor.white, UIColor.black, true),
+            (.white, .black, .white, false),
+        ] {
+            let sut = CoverImageTableViewController()
+            let window = showInWindow(sut, cover: solidImage(older))
+            defer { window.isHidden = true }
+            let jobs = HeldJobs()
+            sut.runner = jobs.runner
+            sut.setCoverImage(solidImage(older))
+            sut.setCoverImage(solidImage(newer))
+
+            jobs.finishNewestFirst()
+
+            let cover = try XCTUnwrap((sut.tableView.backgroundView?.subviews.first as? UIImageView)?.image)
+            XCTAssertEqual(pixelBrightness(cover, atX: 0.5, y: 0.5) > 128, isLight)
+            XCTAssertEqual(titleColor(sut), title)
+        }
+    }
+
+    /// A sampling still running when a style is forced must not change the title or bring a veil back.
+    func testBarContentStyle_forcedDuringASamplingKeepsTheForcedLook() throws {
+        let sut = CoverImageTableViewController()
+        let window = showInWindow(sut, cover: solidImage(.black), style: .dark)
+        defer { window.isHidden = true }
+        let jobs = HeldJobs()
+        sut.runner = jobs.runner
+        sut.setCoverImage(solidImage(.white))  // sampled as white content over a scrim, once it finishes
+        sut.barContentStyle = .dark
+        jobs.finishNewestFirst()
+
+        let scrim = try XCTUnwrap(sut.tableView.backgroundView?.subviews.dropFirst().first?.layer as? CAGradientLayer)
+        func shownScrim() -> CGFloat { (scrim.colors as? [CGColor])?.first?.alpha ?? -1 }
+        XCTAssertEqual(titleColor(sut), .black)
+        XCTAssertEqual(shownScrim(), 0, accuracy: 0.001)
+
+        sut.barContentStyle = .light  // forgets the shade of the late sampling
+        sut.barContentStyle = .automatic
+        jobs.finishNewestFirst()
+        XCTAssertGreaterThan(shownScrim(), 0.3, "the white cover is sampled again on return")
     }
 
     func testTitleColor_followsTheSampledCoverUnlessAStyleIsForced() {
@@ -536,12 +611,12 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertEqual(reduced, 0)
     }
 
-    /// Exercises the real, shipping async render path (the flag left off) and, unlike the other
+    /// Exercises the real, shipping async render path (the runner left alone) and, unlike the other
     /// tests that leave it off, actually asserts on the rendered image once it lands — guarding a
     /// regression that breaks the hop back to the main actor or never assigns the rendered image.
     func testSetCoverImage_asyncPathAssignsTheRenderedImage() async {
         let sut = makeSUT()
-        sut.setCoverImage(makeImage())  // flag left off: real off-main render + main-actor apply
+        sut.setCoverImage(makeImage())  // runner left alone: real off-main render + main-actor apply
         let cover = sut.tableView.backgroundView?.subviews.first as? UIImageView
 
         // Poll until the off-main render assigns the image, breaking as soon as it does. The cap is
