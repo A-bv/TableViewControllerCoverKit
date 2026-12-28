@@ -4,8 +4,9 @@ import UIKit
 public enum BarContentStyle: Sendable {
 
     /// Sample the cover behind the bar and pick the content that reads best: dark title, buttons and
-    /// clock over a faint veil on a light cover, or white content over the shade a dark or busy cover
-    /// needs. In dark mode it always uses white content, shading a light cover. The default.
+    /// clock on a light cover, whitened a little only where that's needed, or white content over the
+    /// shade a dark or busy cover needs. In dark mode it always uses white content, shading a light
+    /// cover. The default.
     case automatic
 
     /// Always use light (white) bar content, with no sampled overlay. Suits a known-dark cover.
@@ -48,12 +49,23 @@ enum CoverBarShade {
 
     /// The chosen bar content and the overlay that keeps it readable.
     struct Shade: Equatable {
-        /// `true` to draw black title, buttons and clock over a white veil (a light cover);
+        /// `true` to draw black title, buttons and clock over white (a veil or `glows`, on a light cover);
         /// `false` to draw white content over a black scrim (a dark or busy cover).
         var textIsDark: Bool
-        /// Opacity (0...1) of that overlay — the white veil when `textIsDark`, else the black scrim.
+        /// Opacity (0...1) of that overlay — the white veil when `textIsDark` (0 with `glows`), else the black scrim.
+        var opacity: CGFloat
+        /// White glows, each behind one text of the bar, that replace the veil across the whole cover.
+        var glows: [Glow] = []
+    }
+
+    struct Glow: Equatable {
+        var frame: CGRect
         var opacity: CGFloat
     }
+
+    /// Over a cover brighter than about 0.05, iOS 26 draws the clock black in light mode, whatever style
+    /// the bar asks for. White content is only safe below that, with some margin.
+    static let lightClockMaxLuminance: CGFloat = 0.04
 
     /// Decides light-or-dark content for the cover behind the bar and the overlay opacity it needs.
     /// A plain light photo gets dark content on a faint veil (no heavy band); a dark or busy photo
@@ -70,6 +82,40 @@ enum CoverBarShade {
         choose(
             cells: barCells(of: image, coverSize: coverSize, barHeight: barHeight, background: background),
             allowsDarkContent: allowsDarkContent)
+    }
+
+    /// The decision for a bar whose buttons have their own background (iOS 26), in light mode: only the
+    /// texts need help, so dark content gets a glow behind each text that needs one, and the rest of the
+    /// cover keeps its colors. White content keeps an even scrim, which suits an already dark cover.
+    nonisolated static func choose(
+        for image: UIImage, coverSize: CGSize, barHeight: CGFloat, textFrames: [CGRect], background: UIColor? = nil
+    ) -> Shade {
+        let strip = barCells(of: image, coverSize: coverSize, barHeight: barHeight, background: background)
+        let width = Int(coverSize.width), height = Int(barHeight)
+        guard strip.count == width * height else { return Shade(textIsDark: false, opacity: 0) }
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let texts = textFrames.map { $0.integral.intersection(bounds) }.filter { !$0.isEmpty }
+        // No title and no clock, as in landscape: the cover alone decides the color of the buttons.
+        guard !texts.isEmpty else { return choose(cells: strip, allowsDarkContent: true) }
+        let cells = texts.map { text in
+            (Int(text.minY) ..< Int(text.maxY)).flatMap { y in
+                strip[(y * width + Int(text.minX)) ..< (y * width + Int(text.maxX))]
+            }
+        }
+        let scrims = cells.map { cells in
+            var opacity = overlay(cells, toward: 0) { whiteContrast(over: $0) >= scrimTargetContrast }
+            while opacity < 1, meanLuminance(cells.map { $0.map { $0 * (1 - opacity) } }) > lightClockMaxLuminance {
+                opacity += 0.01
+            }
+            return min(opacity, 1)
+        }
+        let veils = cells.map { overlay($0, toward: 1) { blackContrast(over: $0) >= veilTargetContrast } }
+        // The color that changes the cover least overall, so one dark or bright spot can't decide alone.
+        guard veils.reduce(0, +) < scrims.reduce(0, +) else {
+            return Shade(textIsDark: false, opacity: scrims.max() ?? 0)
+        }
+        let glows = zip(texts, veils).filter { $1 > 0 }.map { Glow(frame: $0, opacity: $1) }
+        return Shade(textIsDark: true, opacity: 0, glows: glows)
     }
 
     /// The decision on already-sampled cells, split out so it can be unit-tested without rendering.
@@ -158,6 +204,41 @@ enum CoverBarShade {
         else { return [] }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
         return (0 ..< w * h).map { i in (0 ..< 3).map { CGFloat(data[i * 4 + $0]) / 255 } }
+    }
+}
+
+/// Soft white patches over the cover, one behind each text of the bar that needs it.
+final class CoverGlowView: UIView {
+
+    /// How far a glow stays at full strength around its text, before `blur` melts its edge away.
+    private static let margin = CGSize(width: 18, height: 14)
+    private static let blur: CGFloat = 8
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private var shown: [CoverBarShade.Glow] = []
+
+    func show(_ glows: [CoverBarShade.Glow]) {
+        guard glows != shown else { return }  // called on every scroll step
+        shown = glows
+        layer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        for glow in glows {
+            // A layer that draws nothing but its shadow is a blurred patch.
+            let patch = CALayer()
+            let shape = glow.frame.insetBy(dx: -Self.margin.width, dy: -Self.margin.height)
+            patch.shadowPath = UIBezierPath(roundedRect: shape, cornerRadius: shape.height / 2).cgPath
+            patch.shadowColor = UIColor.white.cgColor
+            patch.shadowOffset = .zero
+            patch.shadowRadius = Self.blur
+            patch.shadowOpacity = Float(glow.opacity)
+            layer.addSublayer(patch)
+        }
     }
 }
 

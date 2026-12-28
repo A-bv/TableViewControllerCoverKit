@@ -48,6 +48,7 @@ open class CoverImageTableViewController: UITableViewController {
     private let coverImageView = UIImageView()
     private let coverBackgroundView = UIView()
     private let coverScrimView = CoverScrimView()
+    private let coverGlowView = CoverGlowView()
     // The bar's color again, but over the cover: iOS reads what is behind the bar, not the bar's own color.
     private let barBackdropView = UIView()
 
@@ -69,10 +70,16 @@ open class CoverImageTableViewController: UITableViewController {
         var barHeight: CGFloat
         var allowsDarkContent: Bool
         var backdrop: UIColor
+        var textFrames: [CGRect]?
     }
     private var sampledBarKey: ShadeKey?
     private let shadeSampling = LatestResult()
     private var scrimOpacity: CGFloat = 0
+    private var glows: [CoverBarShade.Glow] = []
+    private var titleFrame: CGRect = .zero
+    private var hasMeasuredTitle = false
+    private var hasAppeared = false
+    private var titleObservations: [NSKeyValueObservation] = []
     // Whether the sampled cover is light enough for dark bar content over a white veil (set by the
     // automatic shade). White content over a black scrim otherwise.
     private var shadeTextIsDark = false
@@ -114,6 +121,19 @@ open class CoverImageTableViewController: UITableViewController {
     open override func viewDidLoad() {
         super.viewDidLoad()
         focusedRowBackingView.isUserInteractionEnabled = false
+        // A title often arrives with the data, after the glow was placed for the old one, and buttons
+        // added later can push it aside. Neither lays out the list.
+        titleObservations = [
+            followTitle(\.title), followTitle(\.titleView),
+            followTitle(\.leftBarButtonItem), followTitle(\.leftBarButtonItems),
+            followTitle(\.rightBarButtonItem), followTitle(\.rightBarButtonItems),
+        ]
+    }
+
+    private func followTitle<Value>(_ change: KeyPath<UINavigationItem, Value>) -> NSKeyValueObservation {
+        navigationItem.observe(change) { [weak self] _, _ in
+            Task { @MainActor in self?.recomputeShadeIfNeeded() }
+        }
     }
 
     private func installCoverIfNeeded() {
@@ -134,6 +154,7 @@ open class CoverImageTableViewController: UITableViewController {
         // The scrim sits above the cover but below the list, so it darkens only the photo behind the
         // bar. Added after the image view so the image view stays the background's first subview.
         if coverScrimView.superview == nil { coverBackgroundView.addSubview(coverScrimView) }
+        if coverGlowView.superview == nil { coverBackgroundView.addSubview(coverGlowView) }
         if barBackdropView.superview == nil { coverBackgroundView.addSubview(barBackdropView) }
         tableView.backgroundView = coverBackgroundView
         configureContentInsets()
@@ -181,12 +202,18 @@ open class CoverImageTableViewController: UITableViewController {
         // so the off-main sampling composites over what the eye sees rather than reading it as black.
         let backdrop = (tableView.backgroundColor ?? .systemBackground).resolvedColor(with: traitCollection)
         let key = ShadeKey(
-            size: installedCoverSize, barHeight: barHeight, allowsDarkContent: allowsDarkContent, backdrop: backdrop)
+            size: installedCoverSize, barHeight: barHeight, allowsDarkContent: allowsDarkContent, backdrop: backdrop,
+            textFrames: Self.buttonsHaveTheirOwnBackground && allowsDarkContent ? barTextFrames() : nil)
         guard key != sampledBarKey else { return }
         sampledBarKey = key
         let coverSize = coverDisplaySize
         shadeSampling.run(on: runner) {
-            CoverBarShade.choose(
+            if let textFrames = key.textFrames {
+                return CoverBarShade.choose(
+                    for: sourceImage, coverSize: coverSize, barHeight: barHeight, textFrames: textFrames,
+                    background: backdrop)
+            }
+            return CoverBarShade.choose(
                 for: sourceImage, coverSize: coverSize, barHeight: barHeight,
                 allowsDarkContent: allowsDarkContent, background: backdrop)
         } apply: { [weak self] shade in
@@ -194,11 +221,66 @@ open class CoverImageTableViewController: UITableViewController {
         }
     }
 
+    /// Whether the bar's buttons are iOS 26 glass, readable over any cover without help from a shade. An
+    /// app can keep the older design, by building with an older Xcode or by asking for it.
+    private static let buttonsHaveTheirOwnBackground: Bool = {
+        #if compiler(>=6.2)
+            guard #available(iOS 26, *) else { return false }
+            return Bundle.main.object(forInfoDictionaryKey: "UIDesignRequiresCompatibility") as? Bool != true
+        #else
+            return false
+        #endif
+    }()
+
+    /// Where the clock, the battery and the title are, in points from the top of the cover.
+    private func barTextFrames() -> [CGRect] {
+        var frames: [CGRect] = []
+        let status = statusBarHeight, bar = navigationController?.navigationBar.bounds.height ?? 0
+        // In a sheet the status bar is above the list, not over it: the safe area holds only the bar.
+        if status > 0, maxSafeAreaTopSeen >= status + bar - 1, let window = view.window {
+            // In a split view they are at the sides of the window, not of this column.
+            let column: UIView = navigationController?.view ?? view, width = window.bounds.width
+            let columnX = column.bounds.width < width ? column.convert(CGPoint.zero, to: nil).x : 0
+            // iOS doesn't say where they are: both sit near a side, a little under the middle.
+            let size = CGSize(width: traitCollection.userInterfaceIdiom == .pad ? 140 : 96, height: 22)
+            let y = status / 2 + 2 - size.height / 2
+            frames = [16, width - 16 - size.width].map { CGRect(origin: CGPoint(x: $0 - columnX, y: y), size: size) }
+        }
+        updateTitleFrame()
+        // Scrolling adds a tiny rounding error; without the inset it could move the frame by a whole point.
+        return titleFrame.isEmpty ? frames : frames + [titleFrame.insetBy(dx: 0.01, dy: 0.01).integral]
+    }
+
+    /// iOS moves or shortens a long title to make room for the buttons, so its place is read from the bar.
+    private func updateTitleFrame() {
+        guard let bar = navigationController?.navigationBar else { return titleFrame = .zero }
+        // An open search hides the bar: keep the place the title comes back to.
+        guard navigationItem.searchController?.isActive != true, !bar.isHidden else { return }
+        let text = navigationItem.title ?? ""
+        // Until the screen has settled, the title is still sliding in: expect it in the middle.
+        if hasAppeared {
+            bar.layoutIfNeeded()
+            if let shown = navigationItem.titleView ?? bar.firstLabel(showing: text), shown.isDescendant(of: bar) {
+                hasMeasuredTitle = true
+                return titleFrame = shown.convert(shown.bounds, to: view).offsetBy(dx: 0, dy: -view.bounds.minY)
+            }
+        }
+        // Coming back to this screen, the last known place beats a guess.
+        if !hasAppeared, hasMeasuredTitle { return }
+        guard navigationItem.titleView == nil, !text.isEmpty else { return titleFrame = .zero }
+        let size = (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold)])
+        let width = min(size.width, max(0, view.bounds.width - 150))
+        titleFrame = CGRect(
+            x: (view.bounds.width - width) / 2, y: maxSafeAreaTopSeen - bar.bounds.height + 22 - size.height / 2,
+            width: width, height: size.height)
+    }
+
     /// Stores the chosen content color and overlay, shows it, and re-applies the bar so the title,
     /// buttons and status bar follow.
     private func applyShade(_ shade: CoverBarShade.Shade) {
         shadeTextIsDark = shade.textIsDark
         scrimOpacity = shade.opacity
+        glows = shade.glows
         updateScrim()
         reapplyBarAppearance()
     }
@@ -218,6 +300,7 @@ open class CoverImageTableViewController: UITableViewController {
             color: shadeTextIsDark ? .white : .black,
             opacity: barContentStyle == .automatic ? scrimOpacity : 0,
             barHeight: barArea)
+        coverGlowView.show(barContentStyle == .automatic ? glows : [])
         barBackdropView.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: barArea)
     }
 
@@ -262,9 +345,16 @@ open class CoverImageTableViewController: UITableViewController {
         applyBarAppearance()
     }
 
+    open override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        hasAppeared = true
+        recomputeShadeIfNeeded()
+    }
+
     open override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isOnScreen = false
+        hasAppeared = false
         // `applyBarAppearance` mutates the *shared* navigation bar's tintColor and barStyle, so
         // restore both on the way out — otherwise the cover's color, and its light status bar,
         // bleed into whatever is shown next.
@@ -446,5 +536,12 @@ extension UIColor {
             }
             return UIColor(red: mix(\.red), green: mix(\.green), blue: mix(\.blue), alpha: 1)
         }
+    }
+}
+
+extension UIView {
+    fileprivate func firstLabel(showing text: String) -> UILabel? {
+        if let label = self as? UILabel, label.text == text, !label.isHidden, label.alpha > 0 { return label }
+        return subviews.lazy.compactMap { $0.firstLabel(showing: text) }.first
     }
 }
