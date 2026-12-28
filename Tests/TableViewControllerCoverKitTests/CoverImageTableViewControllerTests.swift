@@ -192,6 +192,68 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         window.isHidden = true
     }
 
+    func testBarTitleFont_isTheStandardOneUnlessSetAndStaysOnTheSolidBar() {
+        let sut = CoverImageTableViewController()
+        let window = showInWindow(sut, cover: solidImage(.black))
+        defer { window.isHidden = true }
+        func titleFont() -> UIFont? { sut.navigationItem.standardAppearance?.titleTextAttributes[.font] as? UIFont }
+        let standard = titleFont()
+        let custom = UIFont.italicSystemFont(ofSize: 21)
+
+        sut.barTitleFont = custom
+        XCTAssertNotEqual(standard, custom)
+        XCTAssertEqual(titleFont(), custom, "over the cover, without a scroll")
+        XCTAssertEqual(titleColor(sut), .white, "the font leaves the color alone")
+        scroll(sut, to: 600)
+        XCTAssertEqual(titleFont(), custom, "on the solid bar")
+        sut.barTitleFont = nil
+        XCTAssertEqual(titleFont(), standard)
+    }
+
+    /// iOS doesn't grow a custom title font by itself, so people who need large text would lose it.
+    func testBarTitleFont_growsWithTheTextSizeLikeTheStandardTitle() throws {
+        guard #available(iOS 17, *) else { throw XCTSkip("changing the text size here needs iOS 17") }
+        let sut = CoverImageTableViewController()
+        let window = showInWindow(sut, cover: solidImage(.black))
+        defer { window.isHidden = true }
+        sut.barTitleFont = .italicSystemFont(ofSize: 34)
+        for (category, size) in [
+            (UIContentSizeCategory.extraSmall, 34.0), (.large, 34), (.extraLarge, 38), (.extraExtraLarge, 42),
+            (.accessibilityExtraExtraExtraLarge, 42), (.large, 34),
+        ] {
+            window.traitOverrides.preferredContentSizeCategory = category
+            window.layoutIfNeeded()
+            sut.view.layoutIfNeeded()
+            let font = sut.navigationItem.standardAppearance?.titleTextAttributes[.font] as? UIFont
+            XCTAssertEqual(try XCTUnwrap(font?.pointSize), size, accuracy: 0.01, category.rawValue)
+            XCTAssertEqual(font?.fontDescriptor.symbolicTraits.contains(.traitItalic), true, "still the app's font")
+        }
+    }
+
+    /// A larger font makes the title wider, so its glow must grow with it.
+    func testBarTitleFont_movesTheGlowWithTheTitle() throws {
+        try XCTSkipUnless(
+            CoverImageTableViewController.buttonsHaveTheirOwnBackground, "the older bar design gets no glow")
+        let sut = CoverImageTableViewController()
+        sut.title = "Food"
+        let window = showInWindow(sut, cover: solidImage(UIColor(white: 0.42, alpha: 1)))
+        defer { window.isHidden = true }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        sut.beginAppearanceTransition(true, animated: false)
+        sut.endAppearanceTransition()
+        let glowView = try XCTUnwrap(sut.tableView.backgroundView?.subviews.compactMap { $0 as? CoverGlowView }.first)
+        func glowWidth() throws -> CGFloat {
+            try XCTUnwrap(glowView.layer.sublayers?.last?.shadowPath?.boundingBox.width)
+        }
+        let before = try glowWidth()
+        let font = UIFont.systemFont(ofSize: 28, weight: .bold)
+        func width(_ font: UIFont) -> CGFloat { ("Food" as NSString).size(withAttributes: [.font: font]).width }
+
+        sut.barTitleFont = font
+        let growth = width(font) - width(.systemFont(ofSize: 17, weight: .semibold))
+        XCTAssertEqual(try glowWidth(), before + growth, accuracy: 3)
+    }
+
     func testBarForeground_reappliesWhenToggledWhileResting() {
         let sut = makeSUT()
         sut.viewWillAppear(false)  // on screen: the controller owns the bar

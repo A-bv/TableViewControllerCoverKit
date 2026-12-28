@@ -32,6 +32,17 @@ open class CoverImageTableViewController: UITableViewController {
         }
     }
 
+    /// Font of the title in the navigation bar, over the cover and on the solid bar. Defaults to `nil`,
+    /// the standard font. Give it the size you want at the default text size (the standard title is 17
+    /// points): it then grows with the user's text size, as much as the standard title does.
+    public var barTitleFont: UIFont? {
+        didSet {
+            guard barTitleFont != oldValue else { return }
+            reapplyBarAppearance()
+            recomputeShadeIfNeeded()  // the title takes more or less room
+        }
+    }
+
     // Clear over the cover, solid once the rows reach the bar or a search opens, never in between: iOS
     // picks the clock and button colors from what is behind the bar, and half-faded it picks wrong.
     private var isBarSolid = false
@@ -268,11 +279,18 @@ open class CoverImageTableViewController: UITableViewController {
         // Coming back to this screen, the last known place beats a guess.
         if !hasAppeared, hasMeasuredTitle { return }
         guard navigationItem.titleView == nil, !text.isEmpty else { return titleFrame = .zero }
-        let size = (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold)])
+        let font = grownWithTextSize(barTitleFont ?? .systemFont(ofSize: 17, weight: .semibold))
+        let size = (text as NSString).size(withAttributes: [.font: font])
         let width = min(size.width, max(0, view.bounds.width - 150))
         titleFrame = CGRect(
             x: (view.bounds.width - width) / 2, y: maxSafeAreaTopSeen - bar.bounds.height + 22 - size.height / 2,
             width: width, height: size.height)
+    }
+
+    /// iOS grows its own bar title from 17 to 21 points with the text size, but leaves a custom font as it is.
+    private func grownWithTextSize(_ font: UIFont) -> UIFont {
+        let standard = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traitCollection).pointSize
+        return font.withSize(font.pointSize * min(max(standard, 17), 21) / 17)
     }
 
     /// Stores the chosen content color and overlay, shows it, and re-applies the bar so the title,
@@ -371,11 +389,14 @@ open class CoverImageTableViewController: UITableViewController {
     }
 
     /// A light/dark interface switch changes the bar's text color, and whether dark content is safe over
-    /// the cover, so re-apply both when it flips. If you override this, call `super` or the content
-    /// won't re-adapt.
+    /// the cover; a new text size changes the size of the title. Both are re-applied when that happens. If
+    /// you override this, call `super` or the content won't re-adapt.
     open override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        guard traitCollection.hasDifferentColorAppearance(comparedTo: previous) else { return }
+        guard
+            traitCollection.hasDifferentColorAppearance(comparedTo: previous)
+                || traitCollection.preferredContentSizeCategory != previous?.preferredContentSizeCategory
+        else { return }
         reapplyBarAppearance()
         recomputeShadeIfNeeded()
     }
@@ -474,6 +495,8 @@ open class CoverImageTableViewController: UITableViewController {
         appearance.backgroundColor = isBarSolid ? solidColor : .clear
         appearance.shadowColor = .clear
         appearance.titleTextAttributes = [.foregroundColor: textColor]
+        // Left out when not set, so iOS keeps its own font.
+        if let barTitleFont { appearance.titleTextAttributes[.font] = grownWithTextSize(barTitleFont) }
         navigationItem.standardAppearance = appearance
         navigationItem.scrollEdgeAppearance = appearance
         navigationItem.compactAppearance = appearance
