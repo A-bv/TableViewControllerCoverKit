@@ -455,6 +455,36 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertEqual(alpha, 1)
     }
 
+    /// iOS highlights a keyboard's row with a see-through color, so the list's background goes behind that
+    /// row, and leaves with the highlight.
+    func testKeyboardRow_hasTheListsBackgroundBehindItOnlyWhileHighlighted() throws {
+        final class Rows: CoverImageTableViewController {
+            override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 3 }
+            override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+                UITableViewCell()
+            }
+        }
+        let sut = Rows()
+        let window = showInWindow(sut, cover: solidImage(.black))
+        defer { window.isHidden = true }
+        let table = try XCTUnwrap(sut.tableView)
+        table.layoutIfNeeded()
+        let cells = try (0 ..< 2).map { try XCTUnwrap(table.cellForRow(at: IndexPath(row: $0, section: 0))) }
+        let before = table.subviews.count
+
+        for cell in cells {
+            sut.keyboardMoved(to: cell)
+            XCTAssertEqual(table.subviews.count, before + 1)
+            let cover = try XCTUnwrap(table.backgroundView)
+            let backing = table.subviews[try XCTUnwrap(table.subviews.firstIndex(of: cover)) + 1]
+            XCTAssertEqual(backing.frame, cell.frame)
+            XCTAssertEqual(backing.backgroundColor?.resolvedColor(with: sut.traitCollection).cgColor.alpha, 1)
+        }
+
+        sut.keyboardMoved(to: nil)
+        XCTAssertEqual(table.subviews.count, before)
+    }
+
     /// During a search iOS hides the bar and picks the clock color without looking at the cover, so the
     /// bar's color goes behind the clock until the search closes.
     func testSearch_putsTheBarColorBehindTheClockUntilItCloses() throws {

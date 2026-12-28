@@ -59,6 +59,8 @@ open class CoverImageTableViewController: UITableViewController {
     private var savedBarTintColor: UIColor?
     private var savedBarStyle: UIBarStyle?
     private var isOnScreen = false
+    private let focusedRowBackingView = UIView()
+    private weak var focusedCell: UITableViewCell?
 
     // The automatic-shade state. `sampledBarKey` records what the current scrim was computed for, so
     // the sampling only re-runs when one of those values actually changes.
@@ -106,6 +108,12 @@ open class CoverImageTableViewController: UITableViewController {
         // every pass so they stay correct in that case — it's cheap arithmetic.
         if installedCoverSize != .zero { configureContentInsets() }
         updateBar()  // opening or closing a search lays out again, without a scroll
+        placeFocusedRowBacking()
+    }
+
+    open override func viewDidLoad() {
+        super.viewDidLoad()
+        focusedRowBackingView.isUserInteractionEnabled = false
     }
 
     private func installCoverIfNeeded() {
@@ -280,6 +288,32 @@ open class CoverImageTableViewController: UITableViewController {
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previous) else { return }
         reapplyBarAppearance()
         recomputeShadeIfNeeded()
+    }
+
+    /// iOS paints the row a keyboard is on with a see-through color, so the cover would show behind its
+    /// text. The list's own background goes behind that row, and only that one.
+    open override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        keyboardMoved(to: context.nextFocusedItem as? UITableViewCell)
+    }
+
+    final func keyboardMoved(to cell: UITableViewCell?) {
+        focusedCell = cell
+        placeFocusedRowBacking()
+    }
+
+    /// Follows the row when the list changes under it, and leaves with it.
+    private func placeFocusedRowBacking() {
+        guard let cell = focusedCell, cell.isDescendant(of: tableView), let background = tableView.backgroundView else {
+            return focusedRowBackingView.removeFromSuperview()
+        }
+        focusedRowBackingView.backgroundColor = (tableView.backgroundColor ?? .systemBackground).opaque
+        focusedRowBackingView.frame = cell.convert(cell.bounds, to: tableView)
+        focusedRowBackingView.layer.cornerRadius = cell.layer.cornerRadius
+        focusedRowBackingView.layer.maskedCorners = cell.layer.maskedCorners
+        if focusedRowBackingView.superview == nil {
+            tableView.insertSubview(focusedRowBackingView, aboveSubview: background)
+        }
     }
 
     /// Drives the bar fade and the cover's overscroll stretch. If you override this (or any of the
