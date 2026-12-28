@@ -107,7 +107,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
     /// Past the fade's midpoint the title uses the screen's own label color as a fixed color, since
     /// iOS 26 can resolve a dynamic one for the dark cover behind the bar.
-    func testTitleColor_isTheScreensOwnLabelColorPastTheMidpoint() {
+    func testTitleColor_isTheScreensOwnLabelColorOnTheSolidBar() {
         let sut = CoverImageTableViewController()
         let window = showInWindow(sut, cover: solidImage(.black))
         scroll(sut, to: 600)
@@ -176,7 +176,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         sut.viewWillDisappear(false)  // ...then a screen is pushed on top
 
         nav.navigationBar.tintColor = .systemRed  // the bar now belongs to the screen on top
-        sut.tableView.contentOffset = CGPoint(x: 0, y: 600)  // a late scroll to a new fade position
+        sut.tableView.contentOffset = CGPoint(x: 0, y: 600)  // a late scroll that makes the bar solid
         sut.scrollViewDidScroll(sut.tableView)
 
         XCTAssertEqual(
@@ -252,7 +252,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         }
     }
 
-    func testBarAppearance_fadesInAsTheListScrollsOverTheImage() {
+    func testBarAppearance_turnsSolidWhenTheListScrollsOverTheImage() {
         let sut = makeSUT()
         sut.setCoverImage(makeImage())
 
@@ -268,18 +268,6 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
         XCTAssertEqual(overImageAlpha, 0, accuracy: 0.01)
         XCTAssertEqual(scrolledAlpha, 1, accuracy: 0.01)
-    }
-
-    func testBarForeground_staysOpaqueThroughTheFade() {
-        let sut = makeSUT()
-        sut.setCoverImage(makeImage())
-        sut.tableView.contentOffset = CGPoint(x: 0, y: 25)  // mid-fade (the fade spans 50 points)
-        sut.scrollViewDidScroll(sut.tableView)
-
-        let title = sut.navigationItem.standardAppearance?.titleTextAttributes[.foregroundColor] as? UIColor
-        XCTAssertEqual(
-            title?.cgColor.alpha ?? 0, 1, accuracy: 0.001,
-            "the title should stay opaque through the fade, switching color rather than fading out")
     }
 
     func testResize_reRendersCoverAndInsetsForTheNewBounds() {
@@ -340,14 +328,58 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertNotEqual(derivedInset, overridden.tableView.contentInset.top)
     }
 
-    func testFadeProgress_transparentOverImage_opaquePastTheBar() {
-        // Resting over the image: transparent.
-        XCTAssertLessThan(
-            CoverImageTableViewController.fadeProgress(offset: -400, barHeight: 44, statusBarHeight: 54), 0)
-        // Scrolled up past the bar: opaque.
-        XCTAssertEqual(
-            CoverImageTableViewController.fadeProgress(offset: 400, barHeight: 44, statusBarHeight: 54),
-            1, accuracy: 0.001)
+    /// Half-faded, the bar leaves the clock or the title unreadable, so it must only ever be clear or
+    /// solid, and turn solid exactly when the rows reach it.
+    func testBar_isOnlyEverClearOrSolidAndTurnsSolidWhenTheRowsReachIt() throws {
+        let sut = CoverImageTableViewController()
+        let window = showInWindow(sut, cover: solidImage(.black))
+        defer { window.isHidden = true }
+        let backdrop = try XCTUnwrap(sut.tableView.backgroundView?.subviews.last)
+        let statusBar = window.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
+        let barBottom = try XCTUnwrap(sut.navigationController).navigationBar.frame.height + statusBar
+
+        let up = Array(stride(from: -barBottom - 60, through: -barBottom + 60, by: 5))
+        for offset in up + up.reversed() {
+            scroll(sut, to: offset)
+            let isSolid = offset >= -barBottom
+            XCTAssertEqual(
+                sut.navigationItem.standardAppearance?.backgroundColor?.cgColor.alpha ?? 0, isSolid ? 1 : 0,
+                "bar at \(offset)")
+            XCTAssertEqual(backdrop.alpha, isSolid ? 1 : 0, "behind the bar at \(offset)")
+            XCTAssertEqual(titleColor(sut), isSolid ? .label.resolvedColor(with: sut.traitCollection) : .white)
+        }
+        XCTAssertEqual(backdrop.frame.height, sut.view.safeAreaInsets.top, "it covers the whole bar area")
+    }
+
+    /// During a search iOS hides the bar and picks the clock color without looking at the cover, so the
+    /// bar's color goes behind the clock until the search closes.
+    func testSearch_putsTheBarColorBehindTheClockUntilItCloses() throws {
+        final class Search: UISearchController {
+            var isOpen = false
+            override var isActive: Bool {
+                get { isOpen }
+                set { isOpen = newValue }
+            }
+        }
+        let sut = CoverImageTableViewController()
+        let search = Search(searchResultsController: nil)
+        sut.navigationItem.searchController = search
+        let window = showInWindow(sut, cover: solidImage(.black))
+        defer { window.isHidden = true }
+        let backdrop = try XCTUnwrap(sut.tableView.backgroundView?.subviews.last)
+        XCTAssertEqual(backdrop.alpha, 0)
+        XCTAssertEqual(sut.preferredStatusBarStyle, .lightContent)
+
+        search.isOpen = true
+        sut.viewDidLayoutSubviews()
+        XCTAssertEqual(backdrop.alpha, 1)
+        XCTAssertEqual(backdrop.backgroundColor, sut.barBackgroundColor)
+        XCTAssertEqual(sut.preferredStatusBarStyle, .default)
+
+        search.isOpen = false
+        sut.viewDidLayoutSubviews()
+        XCTAssertEqual(backdrop.alpha, 0)
+        XCTAssertEqual(sut.preferredStatusBarStyle, .lightContent)
     }
 
     func testFadeInsideNavigationController_transparentOverImageThenOpaquePastIt() {

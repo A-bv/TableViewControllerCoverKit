@@ -1,9 +1,9 @@
 import UIKit
 
-/// A `UITableViewController` that shows a cover image behind its list. As the list scrolls up, the
-/// navigation bar fades from transparent to a solid color; pulling down past the top stretches the
-/// cover with a spring. Subclass it, call `setCoverImage(_:)`, and fill the table as usual; it must
-/// live inside a `UINavigationController` for the bar fade.
+/// A `UITableViewController` that shows a cover image behind its list. When the list reaches the
+/// navigation bar, the bar fades from transparent to a solid color; pulling down past the top
+/// stretches the cover with a spring. Subclass it, call `setCoverImage(_:)`, and fill the table as
+/// usual; it must live inside a `UINavigationController` for the bar fade.
 open class CoverImageTableViewController: UITableViewController {
 
     /// The resting height reserved at the top for the navigation bar over the cover. A larger value
@@ -13,8 +13,8 @@ open class CoverImageTableViewController: UITableViewController {
         didSet { if isViewLoaded, installedCoverSize != .zero { configureContentInsets() } }
     }
 
-    /// Color the navigation bar fades to as the list scrolls up past the cover image. Defaults to
-    /// `.systemBackground`.
+    /// Color the navigation bar fades to when the list reaches it, also shown behind the clock during
+    /// a search. Defaults to `.systemBackground`.
     public var barBackgroundColor: UIColor = .systemBackground {
         didSet { reapplyBarAppearance() }
     }
@@ -32,26 +32,29 @@ open class CoverImageTableViewController: UITableViewController {
         }
     }
 
-    private var barFadeProgress: CGFloat = -1
+    // Clear over the cover, solid once the rows reach the bar or a search opens, never in between: iOS
+    // picks the clock and button colors from what is behind the bar, and half-faded it picks wrong.
+    private var isBarSolid = false
 
     private enum Constants {
         static let scrollIndicatorPadding: CGFloat = 20
         static let vignetteIntensity = 0.12
         // Fraction of the image diagonal at which edge-darkening begins; scales with the cover size.
         static let vignetteRadius = 0.35
-        static let barFadeDistance: CGFloat = 50
+        static let barFadeDuration = 0.2
         static let coverOverlap: CGFloat = 22
     }
 
     private let coverImageView = UIImageView()
     private let coverBackgroundView = UIView()
     private let coverScrimView = CoverScrimView()
+    // The bar's color again, but over the cover: iOS reads what is behind the bar, not the bar's own color.
+    private let barBackdropView = UIView()
 
     private var sourceImage: UIImage?
     private var installedCoverSize: CGSize = .zero
     private var renderGeneration = 0
     private var hasPositionedContent = false
-    private var lastAppliedBarKey: CGFloat?
     private var maxSafeAreaTopSeen: CGFloat = 0
     private var savedBarTintColor: UIColor?
     private var savedBarStyle: UIBarStyle?
@@ -103,6 +106,7 @@ open class CoverImageTableViewController: UITableViewController {
         // (e.g. the status bar resolving once the view enters a window). Recompute the insets on
         // every pass so they stay correct in that case — it's cheap arithmetic.
         if installedCoverSize != .zero { configureContentInsets() }
+        updateBar()  // opening or closing a search lays out again, without a scroll
     }
 
     private func installCoverIfNeeded() {
@@ -123,12 +127,13 @@ open class CoverImageTableViewController: UITableViewController {
         // The scrim sits above the cover but below the list, so it darkens only the photo behind the
         // bar. Added after the image view so the image view stays the background's first subview.
         if coverScrimView.superview == nil { coverBackgroundView.addSubview(coverScrimView) }
+        if barBackdropView.superview == nil { coverBackgroundView.addSubview(barBackdropView) }
         tableView.backgroundView = coverBackgroundView
         configureContentInsets()
 
         if !hasPositionedContent {
-            hasPositionedContent = true
             tableView.contentOffset = CGPoint(x: 0, y: -tableView.adjustedContentInset.top)
+            hasPositionedContent = true
         }
 
         renderCover(sourceImage, at: size)
@@ -224,6 +229,7 @@ open class CoverImageTableViewController: UITableViewController {
             color: shadeTextIsDark ? .white : .black,
             opacity: barContentStyle == .automatic ? scrimOpacity : 0,
             barHeight: barArea)
+        barBackdropView.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: barArea)
     }
 
     private func configureContentInsets() {
@@ -264,14 +270,13 @@ open class CoverImageTableViewController: UITableViewController {
         isOnScreen = true
         savedBarTintColor = navigationController?.navigationBar.tintColor
         savedBarStyle = navigationController?.navigationBar.barStyle
-        lastAppliedBarKey = nil
-        applyBarTransparency()
+        applyBarAppearance()
     }
 
     open override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isOnScreen = false
-        // `applyBarTransparency` mutates the *shared* navigation bar's tintColor and barStyle, so
+        // `applyBarAppearance` mutates the *shared* navigation bar's tintColor and barStyle, so
         // restore both on the way out — otherwise the cover's color, and its light status bar,
         // bleed into whatever is shown next.
         navigationController?.navigationBar.tintColor = savedBarTintColor
@@ -300,9 +305,7 @@ open class CoverImageTableViewController: UITableViewController {
     /// other overridden lifecycle methods), call `super` or those effects stop working.
     open override func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let offset = scrollView.contentOffset.y
-        let barHeight = navigationController?.navigationBar.frame.height ?? 0
-        barFadeProgress = Self.fadeProgress(offset: offset, barHeight: barHeight, statusBarHeight: statusBarHeight)
-        applyBarTransparency()
+        updateBar()
 
         let restOffset = -scrollView.adjustedContentInset.top
         let stretch = Self.overscrollStretch(
@@ -310,8 +313,24 @@ open class CoverImageTableViewController: UITableViewController {
         coverImageView.frame.size.height = coverDisplaySize.height + stretch
     }
 
-    static func fadeProgress(offset: CGFloat, barHeight: CGFloat, statusBarHeight: CGFloat) -> CGFloat {
-        min(1, (offset + barHeight + 2 * statusBarHeight) / Constants.barFadeDistance)
+    /// Fades the bar between clear and solid when the rows reach it or leave it. An open search counts as
+    /// solid: iOS then hides the bar and picks the clock color without looking at the cover.
+    private func updateBar() {
+        guard sourceImage != nil else { return }  // no cover yet: nothing for the rows to pass
+        let barHeight = navigationController?.navigationBar.frame.height ?? 0
+        let rowsReachTheBar = tableView.contentOffset.y + barHeight + statusBarHeight >= 0
+        let isSearching = navigationItem.searchController?.isActive == true
+        let shouldBeSolid = rowsReachTheBar || isSearching
+        guard shouldBeSolid != isBarSolid else { return }
+        isBarSolid = shouldBeSolid
+        // No fade while the screen opens and the list is still being placed under the cover.
+        guard isOnScreen, hasPositionedContent else { return applyBarAppearance() }
+        UIView.animate(
+            withDuration: Constants.barFadeDuration, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]
+        ) {
+            self.applyBarAppearance()
+            self.navigationController?.navigationBar.layoutIfNeeded()
+        }
     }
 
     /// The extra height the cover gains on overscroll. Suppressed under Reduce Motion, since the
@@ -325,34 +344,27 @@ open class CoverImageTableViewController: UITableViewController {
     /// the next scroll. Gated on being on screen: off screen the shared bar is not ours to touch,
     /// and `viewWillAppear` re-applies with the current values when the controller returns.
     private func reapplyBarAppearance() {
-        lastAppliedBarKey = nil
-        if isOnScreen { applyBarTransparency() }
+        if isOnScreen { applyBarAppearance() }
     }
 
-    private func applyBarTransparency() {
+    private func applyBarAppearance() {
         // With no cover set, this isn't a cover screen: leave the shared bar exactly as it is.
         guard sourceImage != nil else { return }
-        let key: CGFloat = barFadeProgress < 0 ? -1 : barFadeProgress
-        guard key != lastAppliedBarKey else { return }
-        lastAppliedBarKey = key
+        barBackdropView.backgroundColor = barBackgroundColor
+        barBackdropView.alpha = isBarSolid ? 1 : 0
 
-        let overImage = barFadeProgress < 0
-        let overCover = overImage || barFadeProgress < 0.5
         // Dark content when the app forces `.dark`, or when `.automatic` sampled the cover as light
         // enough for dark content over a white veil. White content otherwise — the adaptive black
         // scrim keeps it readable. `.light` always stays white.
         let contentIsDark = barContentStyle == .dark || (barContentStyle == .automatic && shadeTextIsDark)
         let coverForeground: UIColor = contentIsDark ? .black : .white
-        // Keep the title and back button fully opaque; switch their color at the fade's midpoint
-        // instead of fading the alpha, so they stay readable the whole way up.
-        // Past the midpoint use this screen's own label color: left dynamic, iOS 26 can turn it white on
-        // a white bar, because it draws the bar in dark style for as long as a dark cover is behind it.
-        let textColor: UIColor = overCover ? coverForeground : .label.resolvedColor(with: traitCollection)
-        let background: UIColor = overImage ? .clear : barBackgroundColor.withAlphaComponent(barFadeProgress)
+        // On the solid bar use this screen's own label color: left dynamic, iOS 26 can turn it white on a
+        // white bar while it still draws the bar in dark style.
+        let textColor: UIColor = isBarSolid ? .label.resolvedColor(with: traitCollection) : coverForeground
 
         let appearance = UINavigationBarAppearance()
         appearance.configureWithTransparentBackground()
-        appearance.backgroundColor = background
+        appearance.backgroundColor = isBarSolid ? barBackgroundColor : .clear
         appearance.shadowColor = .clear
         appearance.titleTextAttributes = [.foregroundColor: textColor]
         navigationItem.standardAppearance = appearance
@@ -368,9 +380,9 @@ open class CoverImageTableViewController: UITableViewController {
         // intent drives `preferredStatusBarStyle` so a navigation controller that forwards the style to
         // its top controller (ignoring barStyle) gets a light clock too. Dark content needs the default
         // style even when the app's own bar is `.black`; past the cover the app's style comes back.
-        let wantsLightStatusBar = overCover && !contentIsDark
+        let wantsLightStatusBar = !isBarSolid && !contentIsDark
         let targetBarStyle: UIBarStyle =
-            overCover ? (contentIsDark ? .default : .black) : (savedBarStyle ?? .default)
+            isBarSolid ? (savedBarStyle ?? .default) : (contentIsDark ? .default : .black)
         let needsStatusBarUpdate =
             navigationController?.navigationBar.barStyle != targetBarStyle || prefersLightStatusBar != wantsLightStatusBar
         navigationController?.navigationBar.barStyle = targetBarStyle
