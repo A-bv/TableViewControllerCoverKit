@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE)
 
 <p align="center">
-  <img src=".github/demo.gif" alt="A list scrolling over a cover image that fades under the navigation bar" width="380">
+  <img src=".github/demo.gif" alt="A list scrolls up over a cover picture until the navigation bar turns solid, then comes back down, and the picture stretches" width="380">
 </p>
 
 ## Install
@@ -61,13 +61,14 @@ Put it in a navigation controller, whose bar it fades in:
 window.rootViewController = UINavigationController(rootViewController: AlbumViewController())
 ```
 
-- **Overriding:** call `super` in `viewWillAppear`, `viewWillDisappear`, `viewDidLayoutSubviews`, `scrollViewDidScroll` and `traitCollectionDidChange`, since the effects run there.
+- **Overriding:** call `super` in the `view…` methods (such as `viewDidLoad`), `scrollViewDidScroll`, `traitCollectionDidChange` and `didUpdateFocus`, since the effects run there.
 - **Large titles:** not supported.
 - **Screens shown with `.overFullScreen`:** they keep the status bar of the cover, unless you set `modalPresentationCapturesStatusBarAppearance = true` on them.
 
 ## Behavior
 
-- **Readable bar:** the title, the buttons and the clock turn dark over a light picture, and light over a dark one. In dark mode they stay light. The picture gets a shade when it needs one. This holds until the user scrolls or searches.
+- **Readable bar:** the title, the buttons and the clock turn dark over a light picture, and light over a dark one. In dark mode they stay light. The picture gets a shade when it needs one. When the rows reach the bar or a search opens, the bar turns solid.
+- **Forced style:** avoid `barContentStyle = .dark` in dark mode, because iOS can keep the buttons and the clock light.
 - **Large pictures:** they are prepared in the background, so scrolling stays smooth.
 - **Rotation:** the picture is drawn again for the new size, so it stays sharp.
 - **Next screen:** it gets the navigation bar back as it was.
@@ -75,16 +76,16 @@ window.rootViewController = UINavigationController(rootViewController: AlbumView
 
 ## Accessibility
 
-**Grade: 2/3.** Every WCAG 2.1 AA criterion reviewed on December 27, 2026, two still open.
+**Grade: 2/3.** Every WCAG 2.1 AA criterion reviewed on December 28, 2026, with no known problem left.
 
-**To reach 3/3:** keep the bar readable while the list scrolls or a search is open, keep the highlighted rows readable over a dark cover, let a keyboard reach the back button, then listen to it with VoiceOver.
+**To reach 3/3:** listen to it with VoiceOver.
 
 ## Architecture
 
 The library is one table view controller that you subclass:
 
 - **Cover:** sits behind the rows, so it stays in place while the list scrolls.
-- **Bar:** clear over the picture, then solid once the rows reach it or a search opens. It never stays half-clear, because iOS would pick the wrong color for the clock. The library reads the part of the picture behind it to choose dark or light text.
+- **Bar:** either clear or solid. It never stays half-clear, because iOS could pick the wrong color for the clock. The library reads the part of the picture behind it to choose dark or light text.
 
 ## Tests
 
