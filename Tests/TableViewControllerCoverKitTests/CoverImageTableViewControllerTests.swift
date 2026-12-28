@@ -353,6 +353,33 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         XCTAssertEqual(backdrop.frame.height, sut.view.safeAreaInsets.top, "it covers the whole bar area")
     }
 
+    func testBar_isOpaqueWhenSolidEvenWithATranslucentColor() throws {
+        let sut = CoverImageTableViewController()
+        sut.barBackgroundColor = .systemRed.withAlphaComponent(0.3)
+        let window = showInWindow(sut, cover: solidImage(.black))
+        defer { window.isHidden = true }
+        scroll(sut, to: 600)
+
+        let backdrop = try XCTUnwrap(sut.tableView.backgroundView?.subviews.last)
+        XCTAssertEqual(sut.navigationItem.standardAppearance?.backgroundColor?.cgColor.alpha, 1)
+        XCTAssertEqual(backdrop.backgroundColor?.cgColor.alpha, 1)
+    }
+
+    /// A clear bar color still gives a solid bar, in the color of the system background.
+    func testBar_withAClearColorTurnsTheSystemBackgroundColor() throws {
+        let sut = CoverImageTableViewController()
+        sut.barBackgroundColor = .clear
+        let window = showInWindow(sut, cover: solidImage(.black))
+        defer { window.isHidden = true }
+        scroll(sut, to: 600)
+
+        let color = try XCTUnwrap(sut.navigationItem.standardAppearance?.backgroundColor)
+        var white: CGFloat = 0, alpha: CGFloat = 0
+        color.resolvedColor(with: sut.traitCollection).getWhite(&white, alpha: &alpha)
+        XCTAssertEqual(white, 1, accuracy: 0.01)
+        XCTAssertEqual(alpha, 1)
+    }
+
     /// During a search iOS hides the bar and picks the clock color without looking at the cover, so the
     /// bar's color goes behind the clock until the search closes.
     func testSearch_putsTheBarColorBehindTheClockUntilItCloses() throws {
@@ -375,7 +402,9 @@ final class CoverImageTableViewControllerTests: XCTestCase {
         search.isOpen = true
         sut.viewDidLayoutSubviews()
         XCTAssertEqual(backdrop.alpha, 1)
-        XCTAssertEqual(backdrop.backgroundColor, sut.barBackgroundColor)
+        XCTAssertEqual(
+            backdrop.backgroundColor?.resolvedColor(with: sut.traitCollection),
+            sut.barBackgroundColor.resolvedColor(with: sut.traitCollection))
         XCTAssertEqual(sut.preferredStatusBarStyle, .default)
 
         search.isOpen = false

@@ -351,7 +351,8 @@ open class CoverImageTableViewController: UITableViewController {
     private func applyBarAppearance() {
         // With no cover set, this isn't a cover screen: leave the shared bar exactly as it is.
         guard sourceImage != nil else { return }
-        barBackdropView.backgroundColor = barBackgroundColor
+        let solidColor = barBackgroundColor.opaque  // or the rows would show through the bar
+        barBackdropView.backgroundColor = solidColor
         barBackdropView.alpha = isBarSolid ? 1 : 0
 
         // Dark content when the app forces `.dark`, or when `.automatic` sampled the cover as light
@@ -365,7 +366,7 @@ open class CoverImageTableViewController: UITableViewController {
 
         let appearance = UINavigationBarAppearance()
         appearance.configureWithTransparentBackground()
-        appearance.backgroundColor = isBarSolid ? barBackgroundColor : .clear
+        appearance.backgroundColor = isBarSolid ? solidColor : .clear
         appearance.shadowColor = .clear
         appearance.titleTextAttributes = [.foregroundColor: textColor]
         navigationItem.standardAppearance = appearance
@@ -413,6 +414,22 @@ open class CoverImageTableViewController: UITableViewController {
             let scaled = CGSize(width: image.size.width * scale, height: image.size.height * scale)
             let origin = CGPoint(x: (size.width - scaled.width) / 2, y: (size.height - scaled.height) / 2)
             image.draw(in: CGRect(origin: origin, size: scaled))
+        }
+    }
+}
+
+extension UIColor {
+    /// This color as it looks over the system background, with nothing showing through.
+    fileprivate var opaque: UIColor {
+        UIColor { traits in
+            let color = self.resolvedColor(with: traits)
+            guard color.cgColor.alpha < 1 else { return color }
+            let over = CIColor(color: color)
+            let under = CIColor(color: UIColor.systemBackground.resolvedColor(with: traits))
+            func mix(_ channel: KeyPath<CIColor, CGFloat>) -> CGFloat {
+                over[keyPath: channel] * over.alpha + under[keyPath: channel] * (1 - over.alpha)
+            }
+            return UIColor(red: mix(\.red), green: mix(\.green), blue: mix(\.blue), alpha: 1)
         }
     }
 }
