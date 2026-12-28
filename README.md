@@ -37,9 +37,10 @@ final class AlbumViewController: CoverImageTableViewController {
 
         setCoverImage(UIImage(named: "album-art")!)   // the image behind the list
 
-        // Optional. All three have sensible defaults:
+        // Optional. They all have sensible defaults:
         barBackgroundColor = .systemBackground        // color the bar fades to past the cover
         barContentStyle = .automatic                  // keep the bar readable over the cover; .light or .dark to force it
+        barTitleFont = nil                            // font of the title in the bar (nil = the standard one)
         expandedBarHeight = nil                       // resting space for the bar (nil = from the safe area)
     }
 
