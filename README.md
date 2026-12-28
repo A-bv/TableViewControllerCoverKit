@@ -84,7 +84,7 @@ window.rootViewController = UINavigationController(rootViewController: AlbumView
 The library is one table view controller that you subclass:
 
 - **Cover:** sits behind the rows, so it stays in place while the list scrolls.
-- **Bar:** its color follows the scroll. The library reads the part of the picture behind it to choose dark or light text.
+- **Bar:** clear over the picture, then solid once the rows reach it or a search opens. It never stays half-clear, because iOS would pick the wrong color for the clock. The library reads the part of the picture behind it to choose dark or light text.
 
 ## Tests
 
