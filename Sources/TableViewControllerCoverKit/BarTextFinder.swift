@@ -41,14 +41,26 @@ final class BarTextFinder {
             // In a split view they are at the sides of the window, not of this column.
             let column: UIView = navigationController?.view ?? view, width = window.bounds.width
             let columnX = column.bounds.width < width ? column.convert(CGPoint.zero, to: nil).x : 0
-            // iOS doesn't say where they are: both sit near a side, a little under the middle.
-            let size = CGSize(width: screen.traitCollection.userInterfaceIdiom == .pad ? 140 : 96, height: 22)
-            let y = status / 2 + 2 - size.height / 2
-            frames = [16, width - 16 - size.width].map { CGRect(origin: CGPoint(x: $0 - columnX, y: y), size: size) }
+            frames = Self.clockAndBatteryFrames(
+                statusBar: CGSize(width: width, height: status), isPad: screen.traitCollection.userInterfaceIdiom == .pad)
+                .map { $0.offsetBy(dx: -columnX, dy: 0) }
         }
         updateTitleFrame(in: screen, view: view, barArea: barArea, titleFont: titleFont)
         // Scrolling adds a tiny rounding error; without the inset it could move the frame by a whole point.
         return titleFrame.isEmpty ? frames : frames + [titleFrame.insetBy(dx: 0.01, dy: 0.01).integral]
+    }
+
+    /// iOS doesn't say where they are, so this covers the places measured on each kind of screen. An iPad
+    /// shows the date after the clock, and an iPhone with a home button has its clock in the middle.
+    static func clockAndBatteryFrames(statusBar: CGSize, isPad: Bool) -> [CGRect] {
+        let hasHomeButton = !isPad && statusBar.height <= 20
+        let side: CGFloat = hasHomeButton ? 4 : 14
+        let batteryWidth: CGFloat = hasHomeButton ? 82 : 116
+        let leftWidth: CGFloat = isPad ? 200 : batteryWidth
+        let top = max(0, statusBar.height / 2 - 6), bottom = min(statusBar.height, statusBar.height / 2 + 19)
+        var spans = [(x: side, width: leftWidth), (x: statusBar.width - side - batteryWidth, width: batteryWidth)]
+        if hasHomeButton { spans.append((x: statusBar.width / 2 - 35, width: 70)) }
+        return spans.map { CGRect(x: $0.x, y: top, width: $0.width, height: bottom - top) }
     }
 
     /// iOS moves or shortens a long title to make room for the buttons, so its place is read from the bar.

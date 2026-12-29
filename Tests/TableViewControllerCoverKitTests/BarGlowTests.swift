@@ -91,6 +91,30 @@ final class BarGlowTests: CoverTestCase {
         }
     }
 
+    /// Where the clock, the signal and the battery were on screenshots of each device, on iOS 26.5.
+    func testClockAndBattery_areCoveredOnEveryKindOfScreen() {
+        typealias Text = (left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat)
+        let screens: [(name: String, statusBar: CGSize, isPad: Bool, texts: [Text])] = [
+            ("iPhone 17e", CGSize(width: 390, height: 47), false, [(31, 74, 19, 31), (302, 372, 18, 31)]),
+            ("iPhone 17 Pro Max", CGSize(width: 440, height: 54), false, [(59, 108, 26, 39), (312, 399, 25, 39)]),
+            ("iPhone Air", CGSize(width: 420, height: 54), false, [(53, 102, 32, 45), (298, 385, 31, 45)]),
+            ("iPhone 13 mini", CGSize(width: 375, height: 50), false, [(22, 62, 21, 32), (286, 349, 21, 32)]),
+            (
+                "iPhone SE", CGSize(width: 375, height: 20), false,
+                [(6, 85, 4, 16), (170, 204, 6, 15), (346, 370, 4, 16)]
+            ),
+            ("iPad mini", CGSize(width: 744, height: 32), true, [(17, 194, 10, 22), (660, 729, 10, 22)]),
+            ("iPad Pro 13-inch", CGSize(width: 1032, height: 32), true, [(26, 204, 10, 22), (937, 1006, 10, 22)]),
+        ]
+        for screen in screens {
+            let frames = BarTextFinder.clockAndBatteryFrames(statusBar: screen.statusBar, isPad: screen.isPad)
+            for text in screen.texts {
+                let shown = CGRect(x: text.left, y: text.top, width: text.right - text.left, height: text.bottom - text.top)
+                XCTAssertTrue(frames.contains { $0.contains(shown) }, "\(screen.name): \(shown) is outside \(frames)")
+            }
+        }
+    }
+
     /// The title slides aside when buttons arrive: the old glow stays under it on the way, then goes.
     func testGlow_coversTheTitleWhileItSlides() {
         let view = CoverGlowView(frame: CGRect(origin: .zero, size: coverSize))
