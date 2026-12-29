@@ -68,11 +68,10 @@ open class CoverImageTableViewController: UITableViewController {
     private let coverRender = LatestResult()
     private var hasPositionedContent = false
     private var maxSafeAreaTopSeen: CGFloat = 0
-    private var savedBarTintColor: UIColor?
-    private var savedBarStyle: UIBarStyle?
     private var isOnScreen = false
-    private let focusedRowBackingView = UIView()
-    private weak var focusedCell: UITableViewCell?
+    private let sharedBar = SharedBarStyle()
+    private let barTexts = BarTextFinder()
+    private let keyboardRow = KeyboardRowBackground()
 
     // The automatic-shade state. `sampledBarKey` records what the current scrim was computed for, so
     // the sampling only re-runs when one of those values actually changes.
@@ -87,17 +86,9 @@ open class CoverImageTableViewController: UITableViewController {
     private let shadeSampling = LatestResult()
     private var scrimOpacity: CGFloat = 0
     private var glows: [CoverBarShade.Glow] = []
-    private var titleFrame: CGRect = .zero
-    private var hasMeasuredTitle = false
-    private var hasAppeared = false
-    private var titleObservations: [NSKeyValueObservation] = []
     // Whether the sampled cover is light enough for dark bar content over a white veil (set by the
     // automatic shade). White content over a black scrim otherwise.
     private var shadeTextIsDark = false
-    // Whether the status-bar clock should be light (white content over the cover). Drives both the
-    // shared bar's barStyle and `preferredStatusBarStyle`, so the clock is right whether the host's
-    // navigation controller reads barStyle or forwards the style to this controller.
-    private var prefersLightStatusBar = false
 
     /// Sets (or replaces) the cover image. The resize and vignette run off the main thread, so the
     /// cover appears a little after this returns, or after the first layout if you set it before the
@@ -126,25 +117,12 @@ open class CoverImageTableViewController: UITableViewController {
         // every pass so they stay correct in that case — it's cheap arithmetic.
         if installedCoverSize != .zero { configureContentInsets() }
         updateBar()  // opening or closing a search lays out again, without a scroll
-        placeFocusedRowBacking()
+        keyboardRow.place(in: tableView)
     }
 
     open override func viewDidLoad() {
         super.viewDidLoad()
-        focusedRowBackingView.isUserInteractionEnabled = false
-        // A title often arrives with the data, after the glow was placed for the old one, and buttons
-        // added later can push it aside. Neither lays out the list.
-        titleObservations = [
-            followTitle(\.title), followTitle(\.titleView),
-            followTitle(\.leftBarButtonItem), followTitle(\.leftBarButtonItems),
-            followTitle(\.rightBarButtonItem), followTitle(\.rightBarButtonItems),
-        ]
-    }
-
-    private func followTitle<Value>(_ change: KeyPath<UINavigationItem, Value>) -> NSKeyValueObservation {
-        navigationItem.observe(change) { [weak self] _, _ in
-            Task { @MainActor in self?.recomputeShadeIfNeeded() }
-        }
+        barTexts.follow(navigationItem) { [weak self] in self?.recomputeShadeIfNeeded() }
     }
 
     private func installCoverIfNeeded() {
@@ -214,7 +192,7 @@ open class CoverImageTableViewController: UITableViewController {
         let backdrop = (tableView.backgroundColor ?? .systemBackground).resolvedColor(with: traitCollection)
         let key = ShadeKey(
             size: installedCoverSize, barHeight: barHeight, allowsDarkContent: allowsDarkContent, backdrop: backdrop,
-            textFrames: Self.buttonsHaveTheirOwnBackground && allowsDarkContent ? barTextFrames() : nil)
+            textFrames: Self.buttonsHaveTheirOwnBackground && allowsDarkContent ? barTextFrames : nil)
         guard key != sampledBarKey else { return }
         sampledBarKey = key
         let coverSize = coverDisplaySize
@@ -243,54 +221,9 @@ open class CoverImageTableViewController: UITableViewController {
         #endif
     }()
 
-    /// Where the clock, the battery and the title are, in points from the top of the cover.
-    private func barTextFrames() -> [CGRect] {
-        var frames: [CGRect] = []
-        let status = statusBarHeight, bar = navigationController?.navigationBar.bounds.height ?? 0
-        // In a sheet the status bar is above the list, not over it: the safe area holds only the bar.
-        if status > 0, maxSafeAreaTopSeen >= status + bar - 1, let window = view.window {
-            // In a split view they are at the sides of the window, not of this column.
-            let column: UIView = navigationController?.view ?? view, width = window.bounds.width
-            let columnX = column.bounds.width < width ? column.convert(CGPoint.zero, to: nil).x : 0
-            // iOS doesn't say where they are: both sit near a side, a little under the middle.
-            let size = CGSize(width: traitCollection.userInterfaceIdiom == .pad ? 140 : 96, height: 22)
-            let y = status / 2 + 2 - size.height / 2
-            frames = [16, width - 16 - size.width].map { CGRect(origin: CGPoint(x: $0 - columnX, y: y), size: size) }
-        }
-        updateTitleFrame()
-        // Scrolling adds a tiny rounding error; without the inset it could move the frame by a whole point.
-        return titleFrame.isEmpty ? frames : frames + [titleFrame.insetBy(dx: 0.01, dy: 0.01).integral]
-    }
-
-    /// iOS moves or shortens a long title to make room for the buttons, so its place is read from the bar.
-    private func updateTitleFrame() {
-        guard let bar = navigationController?.navigationBar else { return titleFrame = .zero }
-        // An open search hides the bar: keep the place the title comes back to.
-        guard navigationItem.searchController?.isActive != true, !bar.isHidden else { return }
-        let text = navigationItem.title ?? ""
-        // Until the screen has settled, the title is still sliding in: expect it in the middle.
-        if hasAppeared {
-            bar.layoutIfNeeded()
-            if let shown = navigationItem.titleView ?? bar.firstLabel(showing: text), shown.isDescendant(of: bar) {
-                hasMeasuredTitle = true
-                return titleFrame = shown.convert(shown.bounds, to: view).offsetBy(dx: 0, dy: -view.bounds.minY)
-            }
-        }
-        // Coming back to this screen, the last known place beats a guess.
-        if !hasAppeared, hasMeasuredTitle { return }
-        guard navigationItem.titleView == nil, !text.isEmpty else { return titleFrame = .zero }
-        let font = grownWithTextSize(barTitleFont ?? .systemFont(ofSize: 17, weight: .semibold))
-        let size = (text as NSString).size(withAttributes: [.font: font])
-        let width = min(size.width, max(0, view.bounds.width - 150))
-        titleFrame = CGRect(
-            x: (view.bounds.width - width) / 2, y: maxSafeAreaTopSeen - bar.bounds.height + 22 - size.height / 2,
-            width: width, height: size.height)
-    }
-
-    /// iOS grows its own bar title from 17 to 21 points with the text size, but leaves a custom font as it is.
-    private func grownWithTextSize(_ font: UIFont) -> UIFont {
-        let standard = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traitCollection).pointSize
-        return font.withSize(font.pointSize * min(max(standard, 17), 21) / 17)
+    private var barTextFrames: [CGRect] {
+        barTexts.textFrames(
+            in: self, barArea: maxSafeAreaTopSeen, statusBarHeight: statusBarHeight, titleFont: barTitleFont)
     }
 
     /// Stores the chosen content color and overlay, shows it, and re-applies the bar so the title,
@@ -358,34 +291,29 @@ open class CoverImageTableViewController: UITableViewController {
     open override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isOnScreen = true
-        savedBarTintColor = navigationController?.navigationBar.tintColor
-        savedBarStyle = navigationController?.navigationBar.barStyle
+        sharedBar.save(navigationController)
         applyBarAppearance()
     }
 
     open override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        hasAppeared = true
+        barTexts.hasScreenSettled = true
         recomputeShadeIfNeeded()
     }
 
     open override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isOnScreen = false
-        hasAppeared = false
-        // `applyBarAppearance` mutates the *shared* navigation bar's tintColor and barStyle, so
-        // restore both on the way out — otherwise the cover's color, and its light status bar,
-        // bleed into whatever is shown next.
-        navigationController?.navigationBar.tintColor = savedBarTintColor
-        if let savedBarStyle { navigationController?.navigationBar.barStyle = savedBarStyle }
-        navigationController?.setNeedsStatusBarAppearanceUpdate()
+        barTexts.hasScreenSettled = false
+        // Otherwise the cover's color, and its light status bar, bleed into whatever is shown next.
+        sharedBar.restore(navigationController)
     }
 
     /// Light over the cover when the bar shows white content, so the status-bar clock matches it. This
     /// also covers a navigation controller that forwards the status-bar style to its top controller
     /// (via `childForStatusBarStyle`), which ignores the bar's `barStyle`. Follows the system otherwise.
     open override var preferredStatusBarStyle: UIStatusBarStyle {
-        prefersLightStatusBar ? .lightContent : super.preferredStatusBarStyle
+        sharedBar.prefersLightStatusBar ? .lightContent : super.preferredStatusBarStyle
     }
 
     /// A light/dark interface switch changes the bar's text color, and whether dark content is safe over
@@ -401,30 +329,14 @@ open class CoverImageTableViewController: UITableViewController {
         recomputeShadeIfNeeded()
     }
 
-    /// iOS paints the row a keyboard is on with a see-through color, so the cover would show behind its
-    /// text. The list's own background goes behind that row, and only that one.
+    /// Keeps the row a keyboard is on readable, see `KeyboardRowBackground`.
     open override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         keyboardMoved(to: context.nextFocusedItem as? UITableViewCell)
     }
 
     final func keyboardMoved(to cell: UITableViewCell?) {
-        focusedCell = cell
-        placeFocusedRowBacking()
-    }
-
-    /// Follows the row when the list changes under it, and leaves with it.
-    private func placeFocusedRowBacking() {
-        guard let cell = focusedCell, cell.isDescendant(of: tableView), let background = tableView.backgroundView else {
-            return focusedRowBackingView.removeFromSuperview()
-        }
-        focusedRowBackingView.backgroundColor = (tableView.backgroundColor ?? .systemBackground).opaque
-        focusedRowBackingView.frame = cell.convert(cell.bounds, to: tableView)
-        focusedRowBackingView.layer.cornerRadius = cell.layer.cornerRadius
-        focusedRowBackingView.layer.maskedCorners = cell.layer.maskedCorners
-        if focusedRowBackingView.superview == nil {
-            tableView.insertSubview(focusedRowBackingView, aboveSubview: background)
-        }
+        keyboardRow.move(to: cell, in: tableView)
     }
 
     /// Drives the bar fade and the cover's overscroll stretch. If you override this (or any of the
@@ -485,39 +397,17 @@ open class CoverImageTableViewController: UITableViewController {
         // enough for dark content over a white veil. White content otherwise — the adaptive black
         // scrim keeps it readable. `.light` always stays white.
         let contentIsDark = barContentStyle == .dark || (barContentStyle == .automatic && shadeTextIsDark)
-        let coverForeground: UIColor = contentIsDark ? .black : .white
-        // On the solid bar use this screen's own label color: left dynamic, iOS 26 can turn it white on a
-        // white bar while it still draws the bar in dark style.
-        let textColor: UIColor = isBarSolid ? .label.resolvedColor(with: traitCollection) : coverForeground
-
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithTransparentBackground()
-        appearance.backgroundColor = isBarSolid ? solidColor : .clear
-        appearance.shadowColor = .clear
-        appearance.titleTextAttributes = [.foregroundColor: textColor]
-        // Left out when not set, so iOS keeps its own font.
-        if let barTitleFont { appearance.titleTextAttributes[.font] = grownWithTextSize(barTitleFont) }
+        let look = CoverBarLook(
+            isSolid: isBarSolid, contentIsDark: contentIsDark, solidColor: solidColor, titleFont: barTitleFont,
+            traits: traitCollection)
+        let appearance = look.appearance
         navigationItem.standardAppearance = appearance
         navigationItem.scrollEdgeAppearance = appearance
         navigationItem.compactAppearance = appearance
         // The appearances above are this controller's own; the bar's tintColor and barStyle are the
         // shared object. Only touch them while we're the visible controller, so a late scroll after
         // viewWillDisappear can't recolor the next screen's bar.
-        guard isOnScreen else { return }
-        navigationController?.navigationBar.tintColor = textColor
-        // White content over the cover needs a light status bar so the clock matches it. Driving the
-        // shared bar's barStyle makes a stock UINavigationController report `.lightContent`; the same
-        // intent drives `preferredStatusBarStyle` so a navigation controller that forwards the style to
-        // its top controller (ignoring barStyle) gets a light clock too. Dark content needs the default
-        // style even when the app's own bar is `.black`; past the cover the app's style comes back.
-        let wantsLightStatusBar = !isBarSolid && !contentIsDark
-        let targetBarStyle: UIBarStyle =
-            isBarSolid ? (savedBarStyle ?? .default) : (contentIsDark ? .default : .black)
-        let needsStatusBarUpdate =
-            navigationController?.navigationBar.barStyle != targetBarStyle || prefersLightStatusBar != wantsLightStatusBar
-        navigationController?.navigationBar.barStyle = targetBarStyle
-        prefersLightStatusBar = wantsLightStatusBar
-        if needsStatusBarUpdate { navigationController?.setNeedsStatusBarAppearanceUpdate() }
+        if isOnScreen { sharedBar.apply(look, to: navigationController) }
     }
 
     private nonisolated static func vignetted(_ image: UIImage) -> UIImage {
@@ -543,28 +433,5 @@ open class CoverImageTableViewController: UITableViewController {
             let origin = CGPoint(x: (size.width - scaled.width) / 2, y: (size.height - scaled.height) / 2)
             image.draw(in: CGRect(origin: origin, size: scaled))
         }
-    }
-}
-
-extension UIColor {
-    /// This color as it looks over the system background, with nothing showing through.
-    fileprivate var opaque: UIColor {
-        UIColor { traits in
-            let color = self.resolvedColor(with: traits)
-            guard color.cgColor.alpha < 1 else { return color }
-            let over = CIColor(color: color)
-            let under = CIColor(color: UIColor.systemBackground.resolvedColor(with: traits))
-            func mix(_ channel: KeyPath<CIColor, CGFloat>) -> CGFloat {
-                over[keyPath: channel] * over.alpha + under[keyPath: channel] * (1 - over.alpha)
-            }
-            return UIColor(red: mix(\.red), green: mix(\.green), blue: mix(\.blue), alpha: 1)
-        }
-    }
-}
-
-extension UIView {
-    fileprivate func firstLabel(showing text: String) -> UILabel? {
-        if let label = self as? UILabel, label.text == text, !label.isHidden, label.alpha > 0 { return label }
-        return subviews.lazy.compactMap { $0.firstLabel(showing: text) }.first
     }
 }
