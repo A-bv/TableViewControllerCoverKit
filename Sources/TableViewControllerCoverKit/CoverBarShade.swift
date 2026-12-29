@@ -155,8 +155,14 @@ enum CoverBarShade {
         // lighter for a white veil), so a shared step is raised until each cell clears; the final step
         // is the worst cell's.
         var step = 0
+        // In short steps with written types, because Xcode 16 can't compile it as one line.
+        func covered(_ cell: Cell) -> Cell {
+            let kept: Double = 1 - Double(step) / 100
+            let added: Double = Double(tone) * Double(step) / 100
+            return cell * kept + added
+        }
         for cell in cells {
-            while step < 100, !clears(luminance(cell * (1 - Double(step) / 100) + tone * Double(step) / 100)) {
+            while step < 100, !clears(luminance(covered(cell))) {
                 step += 1
             }
         }
