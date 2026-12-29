@@ -65,6 +65,7 @@ window.rootViewController = UINavigationController(rootViewController: AlbumView
 - **Overriding:** call `super` in the `view…` methods (such as `viewDidLoad`), `scrollViewDidScroll`, `traitCollectionDidChange` and `didUpdateFocus`, since the effects run there.
 - **Large titles:** not supported.
 - **Screens shown with `.overFullScreen`:** they keep the status bar of the cover, unless you set `modalPresentationCapturesStatusBarAppearance = true` on them.
+- **Different bar buttons over the picture:** set the usual ones in `viewDidLoad`. Then override `coverBehindBarDidChange()` to change them when the bar turns clear or solid: `isCoverBehindBar` says which.
 
 ## Behavior
 
