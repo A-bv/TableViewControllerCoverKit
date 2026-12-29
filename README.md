@@ -1,6 +1,6 @@
 # TableViewControllerCoverKit
 
-**A table list over a cover picture: the picture stretches when you pull down, and the navigation bar fades in when you scroll up.**
+**A table list over a cover picture: the picture stretches when you pull down, and the navigation bar turns solid when you scroll up.**
 
 [![CI](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml/badge.svg)](https://github.com/A-bv/TableViewControllerCoverKit/actions/workflows/ci.yml)
 ![Swift 6.0](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)
@@ -38,7 +38,7 @@ final class AlbumViewController: CoverImageTableViewController {
         setCoverImage(UIImage(named: "album-art")!)   // the image behind the list
 
         // Optional. They all have sensible defaults:
-        barBackgroundColor = .systemBackground        // color the bar fades to past the cover
+        barBackgroundColor = .systemBackground        // color of the solid bar
         barContentStyle = .automatic                  // keep the bar readable over the cover; .light or .dark to force it
         barTitleFont = nil                            // font of the title in the bar (nil = the standard one)
         expandedBarHeight = nil                       // resting space for the bar (nil = from the safe area)
@@ -56,7 +56,7 @@ final class AlbumViewController: CoverImageTableViewController {
 }
 ```
 
-Put it in a navigation controller, whose bar it fades in:
+Put it in a navigation controller, whose bar it uses:
 
 ```swift
 window.rootViewController = UINavigationController(rootViewController: AlbumViewController())
@@ -68,7 +68,7 @@ window.rootViewController = UINavigationController(rootViewController: AlbumView
 
 ## Behavior
 
-- **Readable bar:** the title, the buttons and the clock turn dark over a light picture, and light over a dark one. In dark mode they stay light. The picture gets a shade when it needs one. When the rows reach the bar or a search opens, the bar turns solid.
+- **Readable bar:** the title, the buttons and the clock turn dark over a light picture, and light over a dark one. In dark mode they stay light. When the rows reach the bar or a search opens, the bar turns solid.
 - **Forced style:** avoid `barContentStyle = .dark` in dark mode, because iOS can keep the buttons and the clock light.
 - **Large pictures:** they are prepared in the background, so scrolling stays smooth.
 - **Rotation:** the picture is drawn again for the new size, so it stays sharp.
