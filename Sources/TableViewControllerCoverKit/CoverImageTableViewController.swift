@@ -43,6 +43,18 @@ open class CoverImageTableViewController: UITableViewController {
         }
     }
 
+    /// Whether the cover is behind the navigation bar. `false` with no cover, once the rows reach the bar,
+    /// or while a search is open. It is already `true` right after the first `setCoverImage(_:)`, since
+    /// the list opens at the top of the cover.
+    public var isCoverBehindBar: Bool {
+        sourceImage != nil && !(isBarSolid && hasPositionedContent)
+    }
+
+    /// Called when `isCoverBehindBar` changes, for example to show other bar buttons over the cover than
+    /// over the solid bar. Only called while the view is in a window and laid out: a screen that opens
+    /// with a cover gets one call at its first layout. Does nothing by default.
+    open func coverBehindBarDidChange() {}
+
     // Clear over the cover, solid once the rows reach the bar or a search opens, never in between: iOS
     // picks the clock and button colors from what is behind the bar, and half-faded it picks wrong.
     private var isBarSolid = false
@@ -69,6 +81,7 @@ open class CoverImageTableViewController: UITableViewController {
     private var hasPositionedContent = false
     private var maxSafeAreaTopSeen: CGFloat = 0
     private var isOnScreen = false
+    private var lastToldCoverIsBehindBar = false
     private let sharedBar = SharedBarStyle()
     private let barTexts = BarTextFinder()
     private let keyboardRow = KeyboardRowBackground()
@@ -107,6 +120,7 @@ open class CoverImageTableViewController: UITableViewController {
         // Now that a cover exists, style the bar if we're on screen (e.g. a cover that arrives after
         // the controller appeared); off screen, viewWillAppear handles it.
         reapplyBarAppearance()
+        tellIfCoverIsBehindBar()  // a first cover on an open screen may not lay it out again
     }
 
     open override func viewDidLayoutSubviews() {
@@ -117,6 +131,7 @@ open class CoverImageTableViewController: UITableViewController {
         // every pass so they stay correct in that case — it's cheap arithmetic.
         if installedCoverSize != .zero { configureContentInsets() }
         updateBar()  // opening or closing a search lays out again, without a scroll
+        tellIfCoverIsBehindBar()
         keyboardRow.place(in: tableView)
     }
 
@@ -299,6 +314,7 @@ open class CoverImageTableViewController: UITableViewController {
         super.viewDidAppear(animated)
         barTexts.hasScreenSettled = true
         recomputeShadeIfNeeded()
+        tellIfCoverIsBehindBar()  // it may have changed while the view was out of the window
     }
 
     open override func viewWillDisappear(_ animated: Bool) {
@@ -344,6 +360,7 @@ open class CoverImageTableViewController: UITableViewController {
     open override func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let offset = scrollView.contentOffset.y
         updateBar()
+        tellIfCoverIsBehindBar()
 
         let restOffset = -scrollView.adjustedContentInset.top
         let stretch = Self.overscrollStretch(
@@ -370,6 +387,13 @@ open class CoverImageTableViewController: UITableViewController {
             self.applyBarAppearance()
             self.navigationController?.navigationBar.layoutIfNeeded()
         }
+    }
+
+    /// Out of a window, or before the list has its place, the scroll position and the safe area say nothing yet.
+    private func tellIfCoverIsBehindBar() {
+        guard hasPositionedContent, view.window != nil, isCoverBehindBar != lastToldCoverIsBehindBar else { return }
+        lastToldCoverIsBehindBar = isCoverBehindBar
+        coverBehindBarDidChange()
     }
 
     /// The extra height the cover gains on overscroll. Suppressed under Reduce Motion, since the
