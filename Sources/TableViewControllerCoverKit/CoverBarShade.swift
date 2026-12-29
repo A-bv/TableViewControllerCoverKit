@@ -23,6 +23,10 @@ public enum BarContentStyle: Sendable {
 /// the main thread.
 enum CoverBarShade {
 
+    /// One point of the cover, as red, green and blue in 0...1. A plain value, so a list of them is a
+    /// single block of memory.
+    typealias Cell = SIMD3<Double>
+
     /// WCAG AA wants 4.5:1 for text and 3:1 for icons. The content decision (dark vs white) uses this.
     static let targetTextContrast: CGFloat = 4.7
 
@@ -104,7 +108,7 @@ enum CoverBarShade {
         }
         let scrims = cells.map { cells in
             var opacity = overlay(cells, toward: 0) { whiteContrast(over: $0) >= scrimTargetContrast }
-            while opacity < 1, meanLuminance(cells.map { $0.map { $0 * (1 - opacity) } }) > lightClockMaxLuminance {
+            while opacity < 1, meanLuminance(cells.map { $0 * (1 - opacity) }) > lightClockMaxLuminance {
                 opacity += 0.01
             }
             return min(opacity, 1)
@@ -119,7 +123,7 @@ enum CoverBarShade {
     }
 
     /// The decision on already-sampled cells, split out so it can be unit-tested without rendering.
-    nonisolated static func choose(cells: [[CGFloat]], allowsDarkContent: Bool) -> Shade {
+    nonisolated static func choose(cells: [Cell], allowsDarkContent: Bool) -> Shade {
         guard !cells.isEmpty else { return Shade(textIsDark: false, opacity: 0) }
         // Prefer dark content only when it's reliable, the cover is light on average (not a dark photo
         // with a lone bright spot — the brightest cell alone must not flip a night scene to black text
@@ -136,7 +140,7 @@ enum CoverBarShade {
 
     /// Mean WCAG luminance of the sampled strip, used to keep dark content off a dark cover that only
     /// has a bright spot behind the bar.
-    nonisolated static func meanLuminance(_ cells: [[CGFloat]]) -> CGFloat {
+    nonisolated static func meanLuminance(_ cells: [Cell]) -> CGFloat {
         guard !cells.isEmpty else { return 0 }
         return cells.reduce(CGFloat(0)) { $0 + luminance($1) } / CGFloat(cells.count)
     }
@@ -146,13 +150,13 @@ enum CoverBarShade {
     /// cell governs a black scrim and the darkest governs a white veil, so `allSatisfy` picks the
     /// worst case either way — a lone specular (or shadow) pixel still counts, which is why the
     /// sampling uses 1 pt cells.
-    nonisolated static func overlay(_ cells: [[CGFloat]], toward tone: CGFloat, clears: (CGFloat) -> Bool) -> CGFloat {
+    nonisolated static func overlay(_ cells: [Cell], toward tone: CGFloat, clears: (CGFloat) -> Bool) -> CGFloat {
         // One pass over the strip. More opacity only ever helps a cell (darker for a black scrim,
         // lighter for a white veil), so a shared step is raised until each cell clears; the final step
         // is the worst cell's.
         var step = 0
         for cell in cells {
-            while step < 100, !clears(luminance(cell.map { $0 * (1 - CGFloat(step) / 100) + tone * CGFloat(step) / 100 })) {
+            while step < 100, !clears(luminance(cell * (1 - Double(step) / 100) + tone * Double(step) / 100)) {
                 step += 1
             }
         }
@@ -169,16 +173,18 @@ enum CoverBarShade {
         (background + 0.05) / 0.05
     }
 
-    /// WCAG relative luminance of an sRGB color given as `[r, g, b]` in 0...1.
-    nonisolated static func luminance(_ c: [CGFloat]) -> CGFloat {
-        let l = c.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-        return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+    /// WCAG relative luminance of an sRGB color.
+    nonisolated static func luminance(_ color: Cell) -> CGFloat {
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(color.x) + 0.7152 * linear(color.y) + 0.0722 * linear(color.z)
     }
 
     /// Draws the strip of the cover behind the bar into a small bitmap (1 pt cells) and returns its
-    /// pixels as `[r, g, b]` in 0...1. Mirrors how the cover is shown: scaled to fill `coverSize`,
+    /// pixels, row by row. Mirrors how the cover is shown: scaled to fill `coverSize`,
     /// centered — so the sampled brightness is what the eye sees behind the bar.
-    nonisolated static func barCells(of image: UIImage, coverSize: CGSize, barHeight: CGFloat, background: UIColor? = nil) -> [[CGFloat]] {
+    nonisolated static func barCells(of image: UIImage, coverSize: CGSize, barHeight: CGFloat, background: UIColor? = nil) -> [Cell] {
         let w = Int(coverSize.width), h = Int(barHeight)
         guard w > 0, h > 0, image.size.width > 0, image.size.height > 0 else { return [] }
         let scale = max(coverSize.width / image.size.width, coverSize.height / image.size.height)
@@ -203,7 +209,9 @@ enum CoverBarShade {
             space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return [] }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return (0 ..< w * h).map { i in (0 ..< 3).map { CGFloat(data[i * 4 + $0]) / 255 } }
+        return stride(from: 0, to: data.count, by: 4).map { i in
+            Cell(Double(data[i]), Double(data[i + 1]), Double(data[i + 2])) / 255
+        }
     }
 }
 

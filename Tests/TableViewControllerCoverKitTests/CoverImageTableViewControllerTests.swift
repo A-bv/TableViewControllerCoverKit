@@ -839,8 +839,8 @@ final class CoverImageTableViewControllerTests: XCTestCase {
     /// dark mode the glass buttons and clock would wash out, so the same cover takes white content.
     /// A dark cover always takes white content and needs no scrim.
     func testChoose_darkContentOnlyForLightCoversInLightMode() {
-        let light = Array(repeating: [CGFloat(0.95), 0.95, 0.95], count: 20)
-        let dark = Array(repeating: [CGFloat(0.03), 0.03, 0.03], count: 20)
+        let light = Array(repeating: CoverBarShade.Cell(repeating: 0.95), count: 20)
+        let dark = Array(repeating: CoverBarShade.Cell(repeating: 0.03), count: 20)
 
         XCTAssertTrue(
             CoverBarShade.choose(cells: light, allowsDarkContent: true).textIsDark,
@@ -866,7 +866,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
                     for: image, coverSize: size, barHeight: bar, allowsDarkContent: allowsDarkContent)
                 let tone: CGFloat = shade.textIsDark ? 1 : 0  // white veil for dark content, else black scrim
                 let worst = cells.map { cell -> CGFloat in
-                    let bg = CoverBarShade.luminance(cell.map { $0 * (1 - shade.opacity) + tone * shade.opacity })
+                    let bg = CoverBarShade.luminance(cell * (1 - shade.opacity) + tone * shade.opacity)
                     return shade.textIsDark
                         ? CoverBarShade.blackContrast(over: bg) : CoverBarShade.whiteContrast(over: bg)
                 }.min() ?? 0
@@ -897,7 +897,7 @@ final class CoverImageTableViewControllerTests: XCTestCase {
     /// Its brightest cell alone sets a heavy scrim, but the strip is dark on average, so flipping to
     /// black text on a white veil would turn the night scene milky — the mean-luminance gate prevents it.
     func testChoose_darkCoverWithOneBrightSpotKeepsWhiteContent() {
-        var cells = Array(repeating: [CGFloat(0.05), 0.05, 0.05], count: 400)
+        var cells = Array(repeating: CoverBarShade.Cell(repeating: 0.05), count: 400)
         cells[0] = [0.9, 0.9, 0.9]  // one bright spot among a near-black strip
 
         XCTAssertFalse(
@@ -941,8 +941,8 @@ final class CoverImageTableViewControllerTests: XCTestCase {
 
     /// A mostly black strip with a bright patch must keep white content too, not black text on a haze.
     func testChoose_mostlyDarkCoverKeepsWhiteContent() {
-        let black = Array(repeating: [CGFloat(0), 0, 0], count: 78)
-        let white = Array(repeating: [CGFloat(1), 1, 1], count: 22)
+        let black = Array(repeating: CoverBarShade.Cell(repeating: 0), count: 78)
+        let white = Array(repeating: CoverBarShade.Cell(repeating: 1), count: 22)
 
         XCTAssertFalse(CoverBarShade.choose(cells: black + white, allowsDarkContent: true).textIsDark)
     }
