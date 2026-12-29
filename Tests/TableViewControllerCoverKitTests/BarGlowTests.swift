@@ -91,6 +91,31 @@ final class BarGlowTests: CoverTestCase {
         }
     }
 
+    /// The title slides aside when buttons arrive: the old glow stays under it on the way, then goes.
+    func testGlow_coversTheTitleWhileItSlides() {
+        let view = CoverGlowView(frame: CGRect(origin: .zero, size: coverSize))
+        let window = UIWindow(frame: view.frame)
+        window.addSubview(view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let still = CoverBarShade.Glow(frame: clock, opacity: 0.5)
+        let before = CoverBarShade.Glow(frame: title, opacity: 0.5)
+        let after = CoverBarShade.Glow(frame: title.offsetBy(dx: -90, dy: 0), opacity: 0.5)
+        view.show([still, before])
+        let patches = view.subviews
+
+        view.show([still, after])
+        XCTAssertEqual(view.subviews.count, 3, "the clock's glow is kept, not drawn twice")
+        XCTAssertEqual(Array(view.subviews.prefix(2)), patches)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertEqual(view.subviews.count, 2)
+        XCTAssertFalse(view.subviews.contains(patches[1]))
+
+        view.show([still, before])
+        view.show([])
+        XCTAssertEqual(view.subviews, [], "nothing white lingers behind white text, even in the middle of a slide")
+    }
+
     /// A title can arrive once the screen is open, then buttons can push it aside; the glow must follow.
     func testGlow_followsTheTitleWhereTheBarReallyPutsIt() throws {
         try XCTSkipUnless(

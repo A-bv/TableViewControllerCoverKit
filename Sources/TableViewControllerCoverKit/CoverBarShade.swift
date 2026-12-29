@@ -236,23 +236,47 @@ final class CoverGlowView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private var shown: [CoverBarShade.Glow] = []
+    /// About as long as iOS takes to slide a title aside for new buttons.
+    private static let slideDuration = 0.35
 
+    private var shown: [(glow: CoverBarShade.Glow, patch: UIView)] = []
+
+    /// When a text moves, its old glow fades out while the new one is already there: the title slides from
+    /// one to the other, and would cross the bare cover in between.
     func show(_ glows: [CoverBarShade.Glow]) {
-        guard glows != shown else { return }  // called on every scroll step
-        shown = glows
-        layer.sublayers?.forEach { $0.removeFromSuperlayer() }
-        for glow in glows {
-            // A layer that draws nothing but its shadow is a blurred patch.
-            let patch = CALayer()
-            let shape = glow.frame.insetBy(dx: -Self.margin.width, dy: -Self.margin.height)
-            patch.shadowPath = UIBezierPath(roundedRect: shape, cornerRadius: shape.height / 2).cgPath
-            patch.shadowColor = UIColor.white.cgColor
-            patch.shadowOffset = .zero
-            patch.shadowRadius = Self.blur
-            patch.shadowOpacity = Float(glow.opacity)
-            layer.addSublayer(patch)
+        guard glows != shown.map(\.glow) else { return }  // called on every scroll step
+        // With no glow left, white text may be there already: no white patch must linger behind it.
+        guard !glows.isEmpty else {
+            shown = []
+            return subviews.forEach { $0.removeFromSuperview() }
         }
+        var leaving = shown
+        shown = glows.map { glow in
+            if let same = leaving.firstIndex(where: { $0.glow == glow }) { return leaving.remove(at: same) }
+            return (glow, addPatch(for: glow))
+        }
+        for (_, patch) in leaving {
+            UIView.animate(withDuration: Self.slideDuration, delay: 0, options: .curveEaseIn) {
+                patch.alpha = 0
+            } completion: { _ in
+                patch.removeFromSuperview()
+            }
+        }
+    }
+
+    /// A view that draws nothing but its shadow is a blurred patch.
+    private func addPatch(for glow: CoverBarShade.Glow) -> UIView {
+        let patch = UIView()
+        let shape = glow.frame.insetBy(dx: -Self.margin.width, dy: -Self.margin.height)
+        UIView.performWithoutAnimation {
+            patch.layer.shadowPath = UIBezierPath(roundedRect: shape, cornerRadius: shape.height / 2).cgPath
+            patch.layer.shadowColor = UIColor.white.cgColor
+            patch.layer.shadowOffset = .zero
+            patch.layer.shadowRadius = Self.blur
+            patch.layer.shadowOpacity = Float(glow.opacity)
+            addSubview(patch)
+        }
+        return patch
     }
 }
 
