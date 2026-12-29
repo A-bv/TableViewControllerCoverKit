@@ -33,6 +33,53 @@ final class BarStyleTests: CoverTestCase {
         window.isHidden = true
     }
 
+    /// Black on a dark bar color, or white on a light one, can't be read.
+    func testSolidBar_turnsTheContentAroundOverAColorThatHidesIt() {
+        let navy = UIColor(red: 0, green: 0, blue: 0.3, alpha: 1), cream = UIColor(red: 1, green: 1, blue: 0.9, alpha: 1)
+        let cases: [(bar: UIColor, style: UIUserInterfaceStyle, text: UIColor, clock: UIStatusBarStyle)] = [
+            (navy, .light, .white, .lightContent), (cream, .light, .black, .default),
+            (navy, .dark, .white, .default), (cream, .dark, .black, .default),
+        ]
+        for (bar, style, text, clock) in cases {
+            let sut = CoverImageTableViewController()
+            sut.barBackgroundColor = bar
+            let window = showInWindow(sut, cover: solidImage(.black), style: style)
+            defer { window.isHidden = true }
+            scroll(sut, to: 600)
+
+            XCTAssertEqual(titleColor(sut)?.cgColor.components?.first, text.cgColor.components?.first, "\(bar) \(style.rawValue)")
+            let tint = sut.navigationController?.navigationBar.tintColor
+            XCTAssertEqual(tint?.cgColor.components?.first, text.cgColor.components?.first, "\(bar) \(style.rawValue)")
+            XCTAssertEqual(sut.preferredStatusBarStyle, clock, "\(bar) \(style.rawValue)")
+            XCTAssertEqual(sut.navigationController?.navigationBar.barStyle, clock == .lightContent ? .black : .default)
+        }
+    }
+
+    /// The bar can be in dark style in light mode: it must still draw the variant the text was chosen for.
+    func testSolidBar_drawsTheColorVariantOfTheScreen() {
+        let sut = CoverImageTableViewController()
+        sut.barBackgroundColor = UIColor { $0.userInterfaceStyle == .dark ? .white : .black }
+        let window = showInWindow(sut, cover: solidImage(.black))
+        defer { window.isHidden = true }
+        scroll(sut, to: 600)
+
+        let drawn = sut.navigationItem.standardAppearance?.backgroundColor?
+            .resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+        XCTAssertEqual(drawn?.cgColor.components?.first, 0)
+        XCTAssertEqual(titleColor(sut), .white)
+    }
+
+    /// A pattern has no single color to compare with, so the screen's label color stays.
+    func testSolidBar_keepsTheLabelColorOverAPattern() {
+        let sut = CoverImageTableViewController()
+        sut.barBackgroundColor = UIColor(patternImage: solidImage(.white, side: 10))
+        let window = showInWindow(sut, cover: solidImage(.black))
+        defer { window.isHidden = true }
+        scroll(sut, to: 600)
+
+        XCTAssertEqual(titleColor(sut), UIColor.label.resolvedColor(with: sut.traitCollection))
+    }
+
     func testBarTitleFont_isTheStandardOneUnlessSetAndStaysOnTheSolidBar() {
         let sut = CoverImageTableViewController()
         let window = showInWindow(sut, cover: solidImage(.black))

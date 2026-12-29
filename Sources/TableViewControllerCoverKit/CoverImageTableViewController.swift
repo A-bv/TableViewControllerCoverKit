@@ -14,7 +14,8 @@ open class CoverImageTableViewController: UITableViewController {
     }
 
     /// Color the navigation bar fades to when the list reaches it, also shown behind the clock during
-    /// a search. Defaults to `.systemBackground`.
+    /// a search. Defaults to `.systemBackground`. The title turns white or black over a color that would
+    /// hide it. On iOS 26 the system picks the color of the clock, and can keep it black on a dark color.
     public var barBackgroundColor: UIColor = .systemBackground {
         didSet { reapplyBarAppearance() }
     }

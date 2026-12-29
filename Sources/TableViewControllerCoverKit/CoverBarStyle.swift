@@ -4,7 +4,8 @@ import UIKit
 @MainActor
 struct CoverBarLook {
     var isSolid: Bool
-    /// Whether the content over the cover is dark. The solid bar uses the screen's own label color.
+    /// Whether the content over the cover is dark. The solid bar uses the screen's own label color, or its
+    /// opposite over a bar color that would hide it.
     var contentIsDark: Bool
     var solidColor: UIColor
     var titleFont: UIFont?
@@ -13,13 +14,28 @@ struct CoverBarLook {
     // On the solid bar use this screen's own label color: left dynamic, iOS 26 can turn it white on a
     // white bar while it still draws the bar in dark style.
     var textColor: UIColor {
-        isSolid ? .label.resolvedColor(with: traits) : (contentIsDark ? .black : .white)
+        guard isSolid else { return contentIsDark ? .black : .white }
+        guard solidColorHidesLabel else { return .label.resolvedColor(with: traits) }
+        return traits.userInterfaceStyle == .dark ? .black : .white
+    }
+
+    /// The clock is light with white content, over the cover or on a dark bar color in light mode. iOS 26
+    /// can still keep it black on that color.
+    var needsLightStatusBar: Bool {
+        isSolid ? solidColorHidesLabel && traits.userInterfaceStyle != .dark : !contentIsDark
+    }
+
+    private var solidColorHidesLabel: Bool {
+        guard let bar = solidColor.luminance(with: traits), let label = UIColor.label.luminance(with: traits)
+        else { return false }
+        return (max(bar, label) + 0.05) / (min(bar, label) + 0.05) < 4.5  // WCAG AA for text
     }
 
     var appearance: UINavigationBarAppearance {
         let appearance = UINavigationBarAppearance()
         appearance.configureWithTransparentBackground()
-        appearance.backgroundColor = isSolid ? solidColor : .clear
+        // Resolved like the text, or a bar in dark style could draw the other variant of the color under it.
+        appearance.backgroundColor = isSolid ? solidColor.resolvedColor(with: traits) : .clear
         appearance.shadowColor = .clear
         appearance.titleTextAttributes = [.foregroundColor: textColor]
         // Left out when not set, so iOS keeps its own font.
@@ -56,10 +72,11 @@ final class SharedBarStyle {
         // shared bar's barStyle makes a stock UINavigationController report `.lightContent`; the same
         // intent drives `preferredStatusBarStyle` so a navigation controller that forwards the style to
         // its top controller (ignoring barStyle) gets a light clock too. Dark content needs the default
-        // style even when the app's own bar is `.black`; past the cover the app's style comes back.
-        let wantsLightStatusBar = !look.isSolid && !look.contentIsDark
+        // style even when the app's own bar is `.black`; past the cover the app's style comes back,
+        // unless the bar color needs white content.
+        let wantsLightStatusBar = look.needsLightStatusBar
         let targetBarStyle: UIBarStyle =
-            look.isSolid ? (savedBarStyle ?? .default) : (look.contentIsDark ? .default : .black)
+            wantsLightStatusBar ? .black : (look.isSolid ? (savedBarStyle ?? .default) : .default)
         let needsStatusBarUpdate =
             navigationController?.navigationBar.barStyle != targetBarStyle || prefersLightStatusBar != wantsLightStatusBar
         navigationController?.navigationBar.barStyle = targetBarStyle
@@ -80,6 +97,13 @@ extension UIFont {
 }
 
 extension UIColor {
+    /// WCAG relative luminance of this color as `traits` show it, or `nil` for a pattern, which has none.
+    fileprivate func luminance(with traits: UITraitCollection) -> CGFloat? {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        guard resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: nil) else { return nil }
+        return CoverBarShade.luminance(CoverBarShade.Cell(x: Double(red), y: Double(green), z: Double(blue)))
+    }
+
     /// This color as it looks over the system background, with nothing showing through.
     var opaque: UIColor {
         UIColor { traits in
