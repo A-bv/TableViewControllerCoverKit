@@ -191,8 +191,8 @@ open class CoverImageTableViewController: UITableViewController {
     // MARK: - Automatic shade
 
     /// Samples the cover behind the bar (off the main thread, like the cover render) and installs the
-    /// scrim that photo needs, so white title, buttons and clock stay readable. Gated so it only runs
-    /// when the cover, its size or the bar height actually changes — never per scroll frame.
+    /// shade that photo needs, so the title, buttons and clock stay readable. Gated so it only runs when
+    /// the cover or something in `ShadeKey` changes, such as the place of the title — never per scroll frame.
     private func recomputeShadeIfNeeded() {
         guard barContentStyle == .automatic, let sourceImage, installedCoverSize != .zero else { return }
         let barHeight = maxSafeAreaTopSeen
