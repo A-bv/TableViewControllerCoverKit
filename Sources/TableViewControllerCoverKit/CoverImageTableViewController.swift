@@ -62,9 +62,6 @@ open class CoverImageTableViewController: UITableViewController {
 
     private enum Constants {
         static let scrollIndicatorPadding: CGFloat = 20
-        static let vignetteIntensity = 0.12
-        // Fraction of the image diagonal at which edge-darkening begins; scales with the cover size.
-        static let vignetteRadius = 0.35
         static let barFadeDuration = 0.2
         static let coverOverlap: CGFloat = 22
     }
@@ -181,7 +178,7 @@ open class CoverImageTableViewController: UITableViewController {
     /// same size) can't leave a stale image on screen.
     private func renderCover(_ image: UIImage, at size: CGSize) {
         coverRender.run(on: runner) {
-            Self.vignetted(Self.resizedToDisplay(image, to: size))
+            CoverPicture.vignetted(CoverPicture.resizedToDisplay(image, to: size))
         } apply: { [weak self] rendered in
             self?.coverImageView.image = rendered
         }
@@ -433,30 +430,5 @@ open class CoverImageTableViewController: UITableViewController {
         // shared object. Only touch them while we're the visible controller, so a late scroll after
         // viewWillDisappear can't recolor the next screen's bar.
         if isOnScreen { sharedBar.apply(look, to: navigationController) }
-    }
-
-    private nonisolated static func vignetted(_ image: UIImage) -> UIImage {
-        guard let input = CIImage(image: image), let filter = CIFilter(name: "CIVignetteEffect") else { return image }
-        let extent = input.extent
-        filter.setValue(input, forKey: kCIInputImageKey)
-        filter.setValue(CIVector(x: extent.midX, y: extent.midY), forKey: kCIInputCenterKey)
-        filter.setValue(Constants.vignetteIntensity, forKey: "inputIntensity")
-        filter.setValue(Constants.vignetteRadius * hypot(extent.width, extent.height), forKey: "inputRadius")
-        // A fresh CIContext per render is fine here: vignetting runs only when the cover is set or
-        // resized, not per frame, so caching one (and sharing it across threads) buys nothing.
-        let context = CIContext()
-        guard let output = filter.outputImage,
-            let cg = context.createCGImage(output, from: input.extent)
-        else { return image }
-        return UIImage(cgImage: cg, scale: image.scale, orientation: image.imageOrientation)
-    }
-
-    private nonisolated static func resizedToDisplay(_ image: UIImage, to size: CGSize) -> UIImage {
-        UIGraphicsImageRenderer(size: size).image { _ in
-            let scale = max(size.width / image.size.width, size.height / image.size.height)
-            let scaled = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-            let origin = CGPoint(x: (size.width - scaled.width) / 2, y: (size.height - scaled.height) / 2)
-            image.draw(in: CGRect(origin: origin, size: scaled))
-        }
     }
 }
