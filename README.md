@@ -86,7 +86,7 @@ The library is one table view controller that you subclass:
 
 - **Cover:** sits behind the rows, so it stays in place while the list scrolls.
 - **Bar:** either clear or solid. It never stays half-clear, because iOS could pick the wrong color for the clock.
-- **Contrast:** by default, the library measures how light the picture is behind the bar. In light mode, this decides between dark and light text. If the text is still hard to read, a see-through layer lightens or darkens the picture behind it.
+- **Contrast:** the library measures how light the picture is behind the bar, to choose the color of the text. If the text is still hard to read, a see-through layer lightens or darkens the picture behind it.
 
 ## Tests
 
