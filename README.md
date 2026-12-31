@@ -78,7 +78,7 @@ window.rootViewController = UINavigationController(rootViewController: AlbumView
 
 ## Accessibility
 
-**Grade: 3/3.** Every WCAG 2.1 AA criterion met, self-assessed on December 28, 2026.
+Meets every [WCAG 2.1 AA](https://www.w3.org/WAI/WCAG21/quickref/) criterion, self-assessed on December 28, 2026.
 
 ## Architecture
 
